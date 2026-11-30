@@ -5,7 +5,6 @@ import Brand from "../../../components/common/Brand";
 import HomeSection from "../../../components/common/HomeSection";
 import BookCard from "../../../components/books/BookCard";
 import BookCover from "../../../components/books/BookCover";
-import { recommendationBooks } from "../../../data/books";
 import { catalogService, getTrackedFavorites, syncFavoriteBook } from "../../../services/catalog.service";
 import { recommendationService } from "../../../services/recommendation.service";
 import { getAccessToken, getStoredUser } from "../../../services/session";
@@ -41,11 +40,7 @@ export default function ReaderHome() {
   const navigate = useNavigate();
   const [searchMode, setSearchMode] = useState<"keyword" | "content">("keyword");
   const [searchInput, setSearchInput] = useState("");
-  const [saved, setSaved] = useState<number[]>(() => {
-    const tracked = getTrackedFavorites();
-    return tracked.length > 0 ? tracked.map((b) => b.id) : [];
-  });
-  const [hiddenRecommendations, setHiddenRecommendations] = useState<number[]>([]);
+  const [hiddenRecommendations, setHiddenRecommendations] = useState<string[]>([]);
   const [catalogSaved, setCatalogSaved] = useState<Record<string, boolean>>(() => {
     const map: Record<string, boolean> = {};
     for (const item of getTrackedFavorites()) {
@@ -60,7 +55,12 @@ export default function ReaderHome() {
   const departmentId = getStoredUser()?.departmentId;
   const majorBooks = useHomeCatalog(departmentId);
   const latestBooks = useHomeCatalog(undefined, true);
-  const [recommendations, setRecommendations] = useState(recommendationBooks);
+  const [recommendations, setRecommendations] = useState<{
+    status: "loading" | "error" | "ready";
+    items: Book[];
+    error?: string;
+  }>({ status: "loading", items: [] });
+  const [recRevision, setRecRevision] = useState(0);
   const [notices, setNotices] = useState<{ status: "loading" | "error" | "ready"; items: LibraryNotification[] }>({ status: "loading", items: [] });
 
   useEffect(() => {
@@ -100,56 +100,32 @@ export default function ReaderHome() {
   }, []);
 
   useEffect(() => {
+    if (!getAccessToken()) return;
     let active = true;
+    setRecommendations((current) => ({ ...current, status: "loading", error: undefined }));
 
-    if (getAccessToken()) {
-      recommendationService
-        .getMyRecommendations(10)
-        .then((items) => {
-          if (active && items?.length) {
-            setRecommendations(items.map((dto, index) => mapRecommendationToBook(dto, index)));
-          }
-        })
-        .catch(() => {
-          // Keep mock recommendations
+    recommendationService
+      .getMyRecommendations(10)
+      .then((items) => {
+        if (!active) return;
+        setRecommendations({
+          status: "ready",
+          items: items.map((dto, index) => mapRecommendationToBook(dto, index)),
         });
-    }
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setRecommendations({
+          status: "error",
+          items: [],
+          error: error instanceof Error ? error.message : "Không tải được danh sách gợi ý.",
+        });
+      });
 
     return () => {
       active = false;
     };
-  }, []);
-
-  const toggleSave = (book: Book) => {
-    const wasSaved = saved.includes(book.id);
-    const nextSaved = wasSaved ? saved.filter((item) => item !== book.id) : [...saved, book.id];
-    setSaved(nextSaved);
-
-    if (book.documentId && getAccessToken()) {
-      catalogService
-        .toggleFavorite(book.documentId)
-        .then((res) => {
-          syncFavoriteBook(book, res.isFavorite);
-          if (res.isFavorite !== !wasSaved) {
-            setSaved((items) =>
-              res.isFavorite
-                ? (items.includes(book.id) ? items : [...items, book.id])
-                : items.filter((item) => item !== book.id),
-            );
-          }
-        })
-        .catch(() => {
-          // Revert optimistic state when API call fails
-          setSaved((items) =>
-            wasSaved
-              ? (items.includes(book.id) ? items : [...items, book.id])
-              : items.filter((item) => item !== book.id),
-          );
-        });
-    } else {
-      syncFavoriteBook(book, !wasSaved);
-    }
-  };
+  }, [recRevision]);
 
   async function toggleCatalogFavorite(book: Book) {
     const documentId = book.documentId;
@@ -172,11 +148,6 @@ export default function ReaderHome() {
       const result = await catalogService.toggleFavorite(documentId);
       setCatalogSaved((current) => ({ ...current, [key]: result.isFavorite }));
       syncFavoriteBook(book, result.isFavorite);
-      setSaved((items) =>
-        result.isFavorite
-          ? (items.includes(book.id) ? items : [...items, book.id])
-          : items.filter((item) => item !== book.id),
-      );
       setToast({
         tone: result.isFavorite ? "success" : "info",
         title: result.isFavorite ? "Đã lưu tài liệu" : "Đã bỏ lưu tài liệu",
@@ -251,8 +222,8 @@ export default function ReaderHome() {
     navigate(search ? `/reader/search?${search}` : "/reader/search");
   };
 
-  const visibleRecommendations = recommendations.filter(
-    (book) => !hiddenRecommendations.includes(book.id),
+  const visibleRecommendations = recommendations.items.filter(
+    (book) => !hiddenRecommendations.includes(book.documentId ?? String(book.id)),
   );
 
   const scrollRecommendations = (direction: -1 | 1) => {
@@ -300,81 +271,99 @@ export default function ReaderHome() {
           {renderCatalog(majorBooks)}
         </HomeSection>
 
-        <HomeSection
-          eyebrow="ĐỀ XUẤT CÁ NHÂN HÓA"
-          title="Gợi ý dành cho bạn"
-          subtitle="Các tài liệu được lựa chọn từ ngành học và hành vi đọc của bạn."
-        >
-          <div className="recommendation-carousel">
-            {visibleRecommendations.length > 3 && (
-              <IconButton
-                className="recommendation-nav-btn prev"
-                label="Xem gợi ý trước"
-                icon="chevron-left"
-                onClick={() => scrollRecommendations(-1)}
+        {getAccessToken() && (
+          <HomeSection
+            eyebrow="ĐỀ XUẤT CÁ NHÂN HÓA"
+            title="Gợi ý dành cho bạn"
+            subtitle="Các tài liệu được lựa chọn từ ngành học và hành vi đọc của bạn."
+          >
+            {recommendations.status === "loading" ? (
+              <LoadingState variant="cards" count={3} title="Đang tải gợi ý dành cho bạn…" />
+            ) : recommendations.status === "error" ? (
+              <EmptyState
+                surface="card"
+                tone="error"
+                title="Không tải được gợi ý tài liệu"
+                description={recommendations.error || "Vui lòng thử lại sau."}
+                action={<Button size="sm" onClick={() => setRecRevision((value) => value + 1)}>Thử lại</Button>}
               />
-            )}
-            <div className="recommendation-grid" ref={recommendationTrackRef}>
-              {visibleRecommendations.map((book) => {
-                const detailPath = book.documentId
-                  ? `/reader/book-detail?id=${encodeURIComponent(book.documentId)}`
-                  : undefined;
-                return (
-                  <article
-                    className={`recommendation-card ${detailPath ? "clickable-card" : ""}`}
-                    key={book.id}
-                    onClick={(event) => {
-                      if (!detailPath) return;
-                      if ((event.target as HTMLElement).closest("button, a, input, select")) return;
-                      navigate(detailPath);
-                    }}
-                  >
-                    {detailPath ? (
-                      <Link to={detailPath} style={{ display: "flex", flexShrink: 0 }} aria-label={`Xem chi tiết ${book.title}`}>
-                        <BookCover book={book} compact />
-                      </Link>
-                    ) : (
-                      <BookCover book={book} compact />
-                    )}
-                    <div className="recommendation-body">
-                      <div className="relevance"><Icon name="sparkle" size={14} /><strong>{book.relevance}% phù hợp</strong></div>
-                      <h3>{detailPath ? <Link to={detailPath}>{book.title}</Link> : book.title}</h3>
-                      <p>{book.author}</p>
-                      <Rating value={book.rating} />
-                      <div className="recommendation-reason"><Icon name="info" size={15} />{book.reason}</div>
-                      <div className="recommendation-actions">
-                        {(() => {
-                          const docKey = book.documentId?.toLowerCase();
-                          const isSaved = docKey ? Boolean(catalogSaved[docKey]) : saved.includes(book.id);
-                          return (
+            ) : !visibleRecommendations.length ? (
+              <EmptyState
+                surface="card"
+                icon="sparkle"
+                title="Chưa có gợi ý phù hợp"
+                description="Hãy khám phá hoặc mượn thêm tài liệu để thư viện đề xuất sát với nhu cầu của bạn hơn."
+                action={<Button variant="secondary" size="sm" onClick={() => navigate("/reader/search")}>Khám phá kho tài liệu</Button>}
+              />
+            ) : (
+              <div className="recommendation-carousel">
+                {visibleRecommendations.length > 3 && (
+                  <IconButton
+                    className="recommendation-nav-btn prev"
+                    label="Xem gợi ý trước"
+                    icon="chevron-left"
+                    onClick={() => scrollRecommendations(-1)}
+                  />
+                )}
+                <div className="recommendation-grid" ref={recommendationTrackRef}>
+                  {visibleRecommendations.map((book) => {
+                    const recKey = book.documentId ?? String(book.id);
+                    const detailPath = book.documentId
+                      ? `/reader/book-detail?id=${encodeURIComponent(book.documentId)}`
+                      : undefined;
+                    const docKey = book.documentId?.toLowerCase();
+                    const isSaved = Boolean(docKey && catalogSaved[docKey]);
+                    return (
+                      <article
+                        className={`recommendation-card ${detailPath ? "clickable-card" : ""}`}
+                        key={recKey}
+                        onClick={(event) => {
+                          if (!detailPath) return;
+                          if ((event.target as HTMLElement).closest("button, a, input, select")) return;
+                          navigate(detailPath);
+                        }}
+                      >
+                        {detailPath ? (
+                          <Link to={detailPath} style={{ display: "flex", flexShrink: 0 }} aria-label={`Xem chi tiết ${book.title}`}>
+                            <BookCover book={book} compact />
+                          </Link>
+                        ) : (
+                          <BookCover book={book} compact />
+                        )}
+                        <div className="recommendation-body">
+                          <div className="book-meta"><span>{book.type}</span><i /><span>{book.year}</span></div>
+                          <h3>{detailPath ? <Link to={detailPath}>{book.title}</Link> : book.title}</h3>
+                          <p>{book.author}</p>
+                          <Rating value={book.rating} />
+                          <div className="recommendation-actions">
                             <Button
                               variant={isSaved ? "secondary" : "ghost"}
                               size="sm"
                               icon="bookmark"
                               disabled={Boolean(docKey && savingDocIds[docKey])}
-                              onClick={() => (book.documentId ? void toggleCatalogFavorite(book) : toggleSave(book))}
+                              onClick={() => { void toggleCatalogFavorite(book); }}
                             >
                               {isSaved ? "Đã lưu" : "Lưu"}
                             </Button>
-                          );
-                        })()}
-                        <button onClick={() => setHiddenRecommendations((items) => [...items, book.id])}>Không quan tâm</button>
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-            {visibleRecommendations.length > 3 && (
-              <IconButton
-                className="recommendation-nav-btn next"
-                label="Xem gợi ý tiếp theo"
-                icon="chevron-right"
-                onClick={() => scrollRecommendations(1)}
-              />
+                            <button onClick={() => setHiddenRecommendations((items) => [...items, recKey])}>Không quan tâm</button>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+                {visibleRecommendations.length > 3 && (
+                  <IconButton
+                    className="recommendation-nav-btn next"
+                    label="Xem gợi ý tiếp theo"
+                    icon="chevron-right"
+                    onClick={() => scrollRecommendations(1)}
+                  />
+                )}
+              </div>
             )}
-          </div>
-        </HomeSection>
+          </HomeSection>
+        )}
 
         <HomeSection title="Tài liệu mới bổ sung" subtitle="Những tài liệu vừa được cập nhật vào bộ sưu tập thư viện." action="Khám phá tài liệu mới" onAction={() => navigate("/reader/search")}>
           {renderCatalog(latestBooks)}

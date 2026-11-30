@@ -639,7 +639,14 @@ export interface SmartSearchResponse {
 export interface RecommendationItemDto {
   documentId: string;
   title: string;
+  authors?: string[];
+  coverUrl?: string | null;
+  abstractText?: string | null;
   docType?: string;
+  publicationYear?: number | null;
+  totalPhysicalCopies?: number;
+  availablePhysicalCopies?: number;
+  hasDigitalCopy?: boolean;
   score?: number;
   rank?: number;
   reason?: string;

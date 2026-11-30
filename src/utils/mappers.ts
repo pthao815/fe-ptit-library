@@ -114,23 +114,20 @@ export function mapDocumentDetailToBook(dto: DocumentDetailDto, index = 0): Book
 export function mapRecommendationToBook(
   dto: RecommendationItemDto,
   index = 0,
-): Book & { reason: string; relevance: number } {
-  const relevance = dto.score
-    ? Math.min(99, Math.max(70, Math.round(dto.score <= 1 ? dto.score * 100 : dto.score)))
-    : 92 - index * 3;
+): Book {
+  const coverUrl = dto.coverUrl ?? undefined;
   return {
     id: index + 3000,
     documentId: dto.documentId,
     title: dto.title,
-    author: "Học viện Công nghệ Bưu chính Viễn thông",
-    year: "2024",
+    author: dto.authors?.length ? dto.authors.join(", ") : "Chưa cập nhật tác giả",
+    year: dto.publicationYear ? String(dto.publicationYear) : "—",
     type: formatDocTypeLabel(dto.docType),
     rating: 5,
-    available: true,
+    available: (dto.availablePhysicalCopies ?? 0) > 0 || Boolean(dto.hasDigitalCopy),
     code: dto.documentId.slice(0, 6).toUpperCase(),
-    cover: pickCoverByIndex(index),
-    reason: dto.reason || "Gợi ý cá nhân hóa dựa trên hồ sơ học tập của bạn",
-    relevance,
+    cover: pickCoverByIndex(index, coverUrl),
+    coverUrl,
   };
 }
 
