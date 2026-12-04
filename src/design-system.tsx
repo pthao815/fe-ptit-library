@@ -52,6 +52,7 @@ export type IconName =
   | "menu"
   | "more"
   | "plus"
+  | "refresh"
   | "search"
   | "settings"
   | "shield"
@@ -87,6 +88,7 @@ export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
     menu: <><path d="M4 7h16M4 12h16M4 17h16" /></>,
     more: <><circle cx="6" cy="12" r="1.4" stroke="none" fill="currentColor" /><circle cx="12" cy="12" r="1.4" stroke="none" fill="currentColor" /><circle cx="18" cy="12" r="1.4" stroke="none" fill="currentColor" /></>,
     plus: <><path d="M12 5v14M5 12h14" /></>,
+    refresh: <><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" /><path d="M21 3v5h-5" /></>,
     search: <><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></>,
     settings: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.86 2.86-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21H9.5v-.1A1.7 1.7 0 0 0 8.4 19.4a1.7 1.7 0 0 0-1.88.34l-.06.06-2.86-2.86.06-.06A1.7 1.7 0 0 0 4 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H2V9.5h.3A1.7 1.7 0 0 0 4 8.4a1.7 1.7 0 0 0-.34-1.88l-.06-.06L6.46 3.6l.06.06A1.7 1.7 0 0 0 8.4 4 1.7 1.7 0 0 0 9.5 2.3V2h4.1v.3A1.7 1.7 0 0 0 15 4a1.7 1.7 0 0 0 1.88-.34l.06-.06 2.86 2.86-.06.06A1.7 1.7 0 0 0 19.4 8a1.7 1.7 0 0 0 1.7 1.5h.9v4.1h-.9a1.7 1.7 0 0 0-1.7 1.4Z" /></>,
     shield: <path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3Z" />,

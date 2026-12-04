@@ -31,7 +31,7 @@ export const trainingPrograms = [
 
 export const pipelineSteps = [
   { title: "Upload", description: "Tệp được tải lên và kiểm tra định dạng", status: "complete" },
-  { title: "Extract text", description: "Trích xuất văn bản và nhận dạng OCR", status: "complete" },
+  { title: "Extract text", description: "Trích xuất văn bản từ lớp chữ của tệp PDF", status: "complete" },
   { title: "Preprocess", description: "Chuẩn hóa ký tự và loại bỏ nhiễu", status: "complete" },
   { title: "Segment document", description: "Phân tách chương, mục và đoạn văn", status: "complete" },
   { title: "Generate representation", description: "Tạo biểu diễn ngữ nghĩa cho nội dung", status: "processing" },

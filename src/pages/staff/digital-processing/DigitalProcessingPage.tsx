@@ -17,7 +17,8 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
   FAILED: { label: "Lỗi", tone: "error" },
 };
 const statusOf = (status: string) => STATUS[status] ?? { label: status, tone: "info" as Tone };
-const canReprocess = (item: DigitalProcessingItemDto) => item.processingStatus === "FAILED" || item.processingStatus === "LOW_QUALITY";
+// Chưa có OCR: chạy lại bản chất lượng thấp vẫn cho cùng kết quả, nên chỉ cho chạy lại bản bị lỗi
+const canReprocess = (item: DigitalProcessingItemDto) => item.processingStatus === "FAILED";
 
 function formatSize(bytes?: number | null) {
   if (!bytes) return "—";
@@ -61,7 +62,7 @@ export default function DigitalProcessingPage() {
   const [revision, setRevision] = useState(0);
   const [detail, setDetail] = useState<DigitalProcessingItemDto | null>(null);
   const [reprocessing, setReprocessing] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ tone: Tone; text: string } | null>(null);
 
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
 
@@ -92,11 +93,11 @@ export default function DigitalProcessingPage() {
     setReprocessing(item.digitalCopyId);
     try {
       await catalogService.reprocessDigitalCopy(item.digitalCopyId);
-      setToast(`Đã đưa "${item.documentTitle ?? item.fileName}" vào hàng đợi xử lý lại.`);
+      setToast({ tone: "success", text: `Đã đưa "${item.documentTitle ?? item.fileName}" vào hàng đợi xử lý lại.` });
       setDetail(null);
       refresh();
     } catch (error) {
-      setToast(error instanceof Error ? error.message : "Không thể xử lý lại bản số này.");
+      setToast({ tone: "error", text: error instanceof Error ? error.message : "Không thể xử lý lại bản số này." });
     } finally {
       setReprocessing(null);
     }
@@ -146,7 +147,7 @@ export default function DigitalProcessingPage() {
               <option value="">Tất cả trạng thái</option>
               {Object.entries(STATUS).map(([value, meta]) => <option key={value} value={value}>{meta.label}</option>)}
             </SelectField>
-            <IconButton label="Làm mới" icon="sparkle" onClick={refresh} />
+            <IconButton label="Làm mới" icon="refresh" onClick={refresh} />
           </div>
         </div>
 
@@ -174,7 +175,7 @@ export default function DigitalProcessingPage() {
         )}
 
         <div className="processing-footnote">
-          <span><Icon name="info" size={14} />Bản số dạng scan cần OCR sẽ có chất lượng trích xuất thấp.</span>
+          <span><Icon name="info" size={14} />PDF dạng ảnh scan (không có lớp chữ) sẽ có chất lượng trích xuất thấp.</span>
           {data && data.page.totalElements > 0 && (
             <Pagination
               variant="compact"
@@ -224,7 +225,7 @@ export default function DigitalProcessingPage() {
         })()}
       </Modal>
 
-      {toast && <Toast tone="info" title="Xử lý tài liệu số" onClose={() => setToast(null)}>{toast}</Toast>}
+      {toast && <div className="toast-position"><Toast tone={toast.tone} title="Xử lý tài liệu số" onClose={() => setToast(null)}>{toast.text}</Toast></div>}
     </div>
   );
 }
