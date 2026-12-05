@@ -1,22 +1,56 @@
 import { useNavigate } from "react-router-dom";
-import { useEffect, useState } from "react";
-import { Badge, Breadcrumb, Button, EmptyState, Icon, LoadingState, Pagination, Rating, Status, Toast } from "../../../design-system";
+import { useEffect, useMemo, useState } from "react";
+import { Badge, Breadcrumb, Button, EmptyState, Icon, LoadingState, Modal, Pagination, Rating, SearchInput, Status, Toast } from "../../../design-system";
 import LibraryListCard from "../../../components/books/LibraryListCard";
 import { libraryTabs } from "../../../constants/library-options";
-import { loanBooks, shelfGroups, loanHistory } from "../../../data/my-library";
+import { loanBooks, shelfGroups } from "../../../data/my-library";
 import { catalogService, removeTrackedFavoriteById } from "../../../services/catalog.service";
 import { circulationService } from "../../../services/circulation.service";
 import { getAccessToken } from "../../../services/session";
-import type { MyHoldItemDto, UserFinesSummaryDto } from "../../../types/api";
+import type { CirculationHistoryItemDto, MyHoldItemDto, UserFinesSummaryDto } from "../../../types/api";
 import type { Book } from "../../../types/library";
 import {
   formatDateVi,
   formatDocTypeLabel,
-  mapCirculationItemToHistoryBook,
   mapCirculationItemToLoanBook,
   mapFavoriteDocumentToBook,
   pickCoverByIndex,
 } from "../../../utils/mappers";
+
+type HistoryQuickRange = "ALL" | "TODAY" | "WEEK" | "MONTH";
+
+function toIsoLocalDate(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function getHistoryRangeDates(range: HistoryQuickRange): { fromDate: string; toDate: string } {
+  if (range === "ALL") return { fromDate: "", toDate: "" };
+  const today = new Date();
+  const end = toIsoLocalDate(today);
+  const startDate = new Date(today);
+  if (range === "WEEK") startDate.setDate(today.getDate() - 6);
+  else if (range === "MONTH") startDate.setDate(today.getDate() - 29);
+  return { fromDate: toIsoLocalDate(startDate), toDate: end };
+}
+
+function summarizeHistoryNotes(item: CirculationHistoryItemDto): string {
+  const parts: string[] = [];
+  if (item.returnNote?.trim()) parts.push(item.returnNote.trim());
+  if (item.borrowNote?.trim()) parts.push(`Mượn: ${item.borrowNote.trim()}`);
+  if (item.fines?.length) {
+    const fineSummaries = item.fines.map((f) => f.reason).filter(Boolean);
+    if (fineSummaries.length) parts.push(fineSummaries.join("; "));
+  }
+  return parts.length ? parts.join(" · ") : "—";
+}
+
+function csvEscape(value: string): string {
+  if (/[",\n\r]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
+  return value;
+}
 
 function formatDateTimeVi(iso?: string | null): string {
   if (!iso) return "—";
@@ -258,7 +292,16 @@ export default function MyLibraryPage({ initialTab = "Đang mượn" }: { initia
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState(initialTab);
   const [loans, setLoans] = useState<LoanItem[]>([]);
-  const [historyItems, setHistoryItems] = useState<typeof loanHistory>([]);
+  const [historyRecords, setHistoryRecords] = useState<CirculationHistoryItemDto[]>([]);
+  const [historyQuickRange, setHistoryQuickRange] = useState<HistoryQuickRange>("ALL");
+  const [historyFromDate, setHistoryFromDate] = useState("");
+  const [historyToDate, setHistoryToDate] = useState("");
+  const [historyKeyword, setHistoryKeyword] = useState("");
+  const [historyPage, setHistoryPage] = useState(0);
+  const [historyTotal, setHistoryTotal] = useState(0);
+  const [historyTotalPages, setHistoryTotalPages] = useState(0);
+  const [historyTableStatus, setHistoryTableStatus] = useState<"loading" | "error" | "ready">("loading");
+  const [selectedHistoryItem, setSelectedHistoryItem] = useState<CirculationHistoryItemDto | null>(null);
   const [finesSummary, setFinesSummary] = useState<UserFinesSummaryDto | null>(null);
   const [reservations, setReservations] = useState<MyHoldItemDto[]>([]);
   const [holdsStatus, setHoldsStatus] = useState<"loading" | "error" | "ready">("loading");
@@ -301,32 +344,18 @@ export default function MyLibraryPage({ initialTab = "Đang mượn" }: { initia
     };
   }, [favoritesPage, favoritesPageSize, favoritesRevision]);
 
-
   useEffect(() => {
     if (!getAccessToken()) return;
     let active = true;
     setHistoryStatus("loading");
 
     circulationService
-      .getMyCirculationHistory(undefined, { page: 0, size: 50 })
+      .getMyCirculationHistory("BORROWING", { page: 0, size: 50 })
       .then((pageData) => {
         if (!active) return;
-        const activeList = pageData.items.filter(
-          (i) => i.status === "BORROWING" || i.status === "OVERDUE" || !i.returnDate,
-        );
-        const returnedList = pageData.items.filter(
-          (i) => i.status === "RETURNED" || Boolean(i.returnDate),
-        );
-        {
-          setLoans(activeList.map((dto, idx) => mapCirculationItemToLoanBook(dto, idx)));
-        }
-        {
-          setHistoryItems(
-            returnedList.map((dto, idx) => mapCirculationItemToHistoryBook(dto, idx)),
-          );
-        }
+        setLoans(pageData.items.map((dto, idx) => mapCirculationItemToLoanBook(dto, idx)));
+        setHistoryStatus("ready");
       })
-      .then(() => { if (active) setHistoryStatus("ready"); })
       .catch(() => { if (active) setHistoryStatus("error"); });
 
     circulationService
@@ -335,7 +364,7 @@ export default function MyLibraryPage({ initialTab = "Đang mượn" }: { initia
         if (active) setFinesSummary(summary);
       })
       .catch(() => {
-        // Keep mock fine display
+        // Keep current fine state
       });
 
     setHoldsStatus("loading");
@@ -355,6 +384,78 @@ export default function MyLibraryPage({ initialTab = "Đang mượn" }: { initia
       active = false;
     };
   }, [revision]);
+
+  useEffect(() => {
+    if (!getAccessToken()) return;
+    let active = true;
+    setHistoryTableStatus("loading");
+    circulationService
+      .getMyCirculationHistory("RETURNED", {
+        fromDate: historyFromDate || undefined,
+        toDate: historyToDate || undefined,
+        page: historyPage,
+        size: 15,
+      })
+      .then((pageData) => {
+        if (!active) return;
+        setHistoryRecords(pageData.items);
+        setHistoryTotal(pageData.totalElements);
+        setHistoryTotalPages(pageData.totalPages);
+        setHistoryTableStatus("ready");
+      })
+      .catch(() => {
+        if (active) setHistoryTableStatus("error");
+      });
+    return () => { active = false; };
+  }, [historyFromDate, historyToDate, historyPage, revision]);
+
+  const filteredHistoryRecords = useMemo(() => {
+    const q = historyKeyword.trim().toLowerCase();
+    if (!q) return historyRecords;
+    return historyRecords.filter(
+      (item) =>
+        item.documentTitle.toLowerCase().includes(q) ||
+        item.barcode.toLowerCase().includes(q) ||
+        (item.returnNote || "").toLowerCase().includes(q) ||
+        (item.borrowNote || "").toLowerCase().includes(q),
+    );
+  }, [historyKeyword, historyRecords]);
+
+  const applyHistoryQuickRange = (range: HistoryQuickRange) => {
+    setHistoryQuickRange(range);
+    const { fromDate, toDate } = getHistoryRangeDates(range);
+    setHistoryFromDate(fromDate);
+    setHistoryToDate(toDate);
+    setHistoryPage(0);
+  };
+
+  const handleExportHistoryCsv = () => {
+    if (!filteredHistoryRecords.length) {
+      setToastMsg("Chưa có dữ liệu lịch sử mượn để xuất.");
+      return;
+    }
+    const headers = ["Tài liệu", "Mã cá biệt", "Ngày mượn", "Hạn trả", "Ngày trả", "Gia hạn", "Trạng thái", "Tiền phạt (VNĐ)", "Ghi chú"];
+    const rows = filteredHistoryRecords.map((item) => [
+      item.documentTitle,
+      item.barcode,
+      formatDateTimeVi(item.borrowDate),
+      formatDateVi(item.dueDate),
+      formatDateTimeVi(item.returnDate),
+      String(item.renewalsCount),
+      item.status === "RETURNED_LATE" ? "Trả muộn" : "Trả đúng hạn",
+      String(item.fineAmount ?? 0),
+      summarizeHistoryNotes(item),
+    ]);
+    const csv = "\uFEFF" + [headers, ...rows].map((row) => row.map(csvEscape).join(",")).join("\r\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `lich-su-muon-${toIsoLocalDate(new Date())}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    setToastMsg("Đã xuất tệp lịch sử mượn (.csv).");
+  };
 
   const handleRenewLoan = async (loan: LoanItem) => {
     if (renewing) return;
@@ -530,43 +631,205 @@ export default function MyLibraryPage({ initialTab = "Đang mượn" }: { initia
 
         {activeTab === "Lịch sử mượn" && (
           <div className="library-tab-content">
-            <div className="tab-content-heading"><div><h2>Lịch sử mượn</h2><p>Các tài liệu bạn đã mượn và hoàn trả trong 12 tháng gần đây.</p></div><Button variant="secondary" size="sm">Xuất lịch sử</Button></div>
-            {historyStatus === "loading" ? (
-              <LoadingState variant="list" count={3} surface="card" title="Đang tải lịch sử mượn…" />
-            ) : historyStatus === "error" ? (
-              <EmptyState
-                surface="card"
-                tone="error"
-                title="Không tải được lịch sử mượn"
-                description="Vui lòng thử tải lại sau."
-                action={<Button size="sm" onClick={() => setRevision((value) => value + 1)}>Thử lại</Button>}
-              />
-            ) : !historyItems.length ? (
-              <EmptyState
-                surface="card"
-                icon="book"
-                title="Chưa có lịch sử mượn trả"
-                description="Các giao dịch mượn và trả tài liệu đã hoàn tất của bạn sẽ được lưu lại tại đây."
-              />
-            ) : (
-              <div className="loan-list">{historyItems.map((item) => (
-                <LibraryListCard
-                  key={item.id}
-                  book={item}
-                  badge={item.type}
-                  badgeTone={item.returnStatus.includes("muộn") ? "warning" : "success"}
-                  status={item.returnStatus}
-                  statusHint="Đã hoàn tất lượt mượn"
-                  statusTone={item.returnStatus.includes("muộn") ? "warning" : "success"}
-                  details={[
-                    { label: "Ngày mượn", value: item.borrowed },
-                    { label: "Ngày trả", value: item.returned },
-                    { label: "Đánh giá", value: item.historyRating ? <Rating value={item.historyRating} /> : "Chưa đánh giá" },
-                  ]}
-                  actions={<><Button variant="secondary" size="sm">{item.historyRating ? "Xem chi tiết" : "Đánh giá tài liệu"}</Button><Button variant="ghost" size="sm">Mượn lại</Button></>}
+            <div className="tab-content-heading">
+              <div>
+                <h2>Lịch sử mượn</h2>
+                <p>Theo dõi thời gian mượn trả, phí phạt và ghi chú cho từng lượt hoàn trả.</p>
+              </div>
+              <Button variant="secondary" size="sm" onClick={handleExportHistoryCsv}>
+                Xuất lịch sử
+              </Button>
+            </div>
+
+            <div className="reader-history-card">
+              <div className="history-filter-bar">
+                <div className="history-quick-pills" role="group" aria-label="Lọc theo khoảng thời gian">
+                  {(
+                    [
+                      ["ALL", "Tất cả"],
+                      ["TODAY", "Hôm nay"],
+                      ["WEEK", "Tuần này (7 ngày)"],
+                      ["MONTH", "30 ngày qua"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={historyQuickRange === key ? "active" : ""}
+                      onClick={() => applyHistoryQuickRange(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="history-filter-controls">
+                  <div className="history-date-inputs">
+                    <label>
+                      <span>Từ ngày</span>
+                      <input
+                        type="date"
+                        value={historyFromDate}
+                        max={historyToDate || undefined}
+                        onChange={(event) => {
+                          setHistoryQuickRange("ALL");
+                          setHistoryFromDate(event.target.value);
+                          setHistoryPage(0);
+                        }}
+                      />
+                    </label>
+                    <label>
+                      <span>Đến ngày</span>
+                      <input
+                        type="date"
+                        value={historyToDate}
+                        min={historyFromDate || undefined}
+                        onChange={(event) => {
+                          setHistoryQuickRange("ALL");
+                          setHistoryToDate(event.target.value);
+                          setHistoryPage(0);
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <SearchInput
+                    value={historyKeyword}
+                    onChange={(event) => setHistoryKeyword(event.target.value)}
+                    placeholder="Lọc theo tên sách, mã vạch, ghi chú..."
+                  />
+                  {(historyFromDate || historyToDate || historyKeyword) && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setHistoryQuickRange("ALL");
+                        setHistoryFromDate("");
+                        setHistoryToDate("");
+                        setHistoryKeyword("");
+                        setHistoryPage(0);
+                      }}
+                    >
+                      Đặt lại
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              {historyTableStatus === "loading" ? (
+                <LoadingState variant="table" count={4} title="Đang tải lịch sử mượn…" />
+              ) : historyTableStatus === "error" ? (
+                <EmptyState
+                  size="sm"
+                  tone="error"
+                  title="Không tải được lịch sử mượn"
+                  description="Vui lòng thử tải lại sau."
+                  action={<Button size="sm" onClick={() => setRevision((value) => value + 1)}>Thử lại</Button>}
                 />
-              ))}</div>
-            )}
+              ) : filteredHistoryRecords.length === 0 ? (
+                <EmptyState
+                  size="sm"
+                  icon="book"
+                  title={historyFromDate || historyToDate || historyKeyword ? "Không có lượt mượn nào phù hợp" : "Chưa có lịch sử mượn trả"}
+                  description={
+                    historyFromDate || historyToDate || historyKeyword
+                      ? "Thử mở rộng khoảng ngày lọc hoặc xóa từ khóa tìm kiếm."
+                      : "Các giao dịch mượn và trả tài liệu đã hoàn tất của bạn sẽ được lưu lại tại đây."
+                  }
+                />
+              ) : (
+                <>
+                  <div className="profile-data-table history-table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Tài liệu &amp; Mã vạch</th>
+                          <th>Thời gian mượn</th>
+                          <th>Thời gian trả</th>
+                          <th>Trạng thái</th>
+                          <th>Tiền phạt</th>
+                          <th>Ghi chú</th>
+                          <th>Thao tác</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredHistoryRecords.map((item) => {
+                          const isLate = item.status === "RETURNED_LATE";
+                          const noteText = summarizeHistoryNotes(item);
+                          return (
+                            <tr key={item.circulationId}>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="link-button records-doc-link"
+                                  onClick={() => navigate(`/reader/book-detail?id=${encodeURIComponent(item.documentId)}`)}
+                                >
+                                  {item.documentTitle}
+                                </button>
+                                <small>
+                                  <code>{item.barcode}</code>
+                                  {item.renewalsCount > 0 ? ` · Gia hạn ${item.renewalsCount} lần` : ""}
+                                </small>
+                              </td>
+                              <td>{formatDateTimeVi(item.borrowDate)}</td>
+                              <td>
+                                <strong>{formatDateTimeVi(item.returnDate)}</strong>
+                                <small>Hạn: {formatDateVi(item.dueDate)}</small>
+                              </td>
+                              <td>
+                                <Status tone={isLate ? "warning" : "success"}>
+                                  {isLate ? "Trả muộn" : "Trả đúng hạn"}
+                                </Status>
+                              </td>
+                              <td className={item.fineAmount > 0 ? "reader-debt" : undefined}>
+                                {item.fineAmount > 0 ? `${item.fineAmount.toLocaleString("vi-VN")}đ` : "0đ"}
+                              </td>
+                              <td className="history-note-cell" title={noteText !== "—" ? noteText : undefined}>
+                                {noteText}
+                              </td>
+                              <td>
+                                <div className="history-row-actions">
+                                  <Button
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => setSelectedHistoryItem(item)}
+                                  >
+                                    Xem chi tiết
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() =>
+                                      navigate(`/reader/book-detail?id=${encodeURIComponent(item.documentId)}`)
+                                    }
+                                  >
+                                    Mượn lại
+                                  </Button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {historyTotalPages > 1 && (
+                    <div className="reader-history-pagination">
+                      <Pagination
+                        variant="compact"
+                        page={historyPage + 1}
+                        totalPages={historyTotalPages}
+                        totalElements={historyTotal}
+                        pageSize={15}
+                        itemLabel="lượt mượn"
+                        ariaLabel="Phân trang lịch sử mượn trả"
+                        onPageChange={(nextPage) => setHistoryPage(nextPage - 1)}
+                      />
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
           </div>
         )}
 
@@ -621,6 +884,98 @@ export default function MyLibraryPage({ initialTab = "Đang mượn" }: { initia
           </div>
         )}
       </main>
+
+      <Modal
+        open={Boolean(selectedHistoryItem)}
+        onClose={() => setSelectedHistoryItem(null)}
+        eyebrow="CHI TIẾT LƯỢT MƯỢN TRẢ"
+        title={selectedHistoryItem?.documentTitle || "Chi tiết lượt mượn"}
+      >
+        {selectedHistoryItem && (
+          <div className="loan-detail-modal">
+            <dl className="reader-personal-info">
+              <div><dt>Mã lượt mượn</dt><dd>#{selectedHistoryItem.circulationId}</dd></div>
+              <div><dt>Mã cá biệt</dt><dd><code>{selectedHistoryItem.barcode}</code></dd></div>
+              <div><dt>Thời gian mượn</dt><dd>{formatDateTimeVi(selectedHistoryItem.borrowDate)}</dd></div>
+              <div><dt>Hạn trả</dt><dd>{formatDateTimeVi(selectedHistoryItem.dueDate)}</dd></div>
+              <div><dt>Thời gian trả</dt><dd>{formatDateTimeVi(selectedHistoryItem.returnDate)}</dd></div>
+              <div><dt>Số lần gia hạn</dt><dd>{selectedHistoryItem.renewalsCount} lần</dd></div>
+              <div><dt>Ghi chú mượn</dt><dd>{selectedHistoryItem.borrowNote || "—"}</dd></div>
+              <div><dt>Ghi chú nhận trả</dt><dd>{selectedHistoryItem.returnNote || "—"}</dd></div>
+            </dl>
+
+            <div className="loan-detail-fines">
+              <div className="loan-detail-fines-head">
+                <strong>Chi tiết tiền phạt</strong>
+                <strong className={selectedHistoryItem.fineAmount > 0 ? "debt-value" : undefined}>
+                  {`${selectedHistoryItem.fineAmount.toLocaleString("vi-VN")}đ`}
+                </strong>
+              </div>
+              {selectedHistoryItem.fines && selectedHistoryItem.fines.length > 0 ? (
+                <div className="profile-data-table">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Khoản phạt &amp; ghi chú</th>
+                        <th>SL × Đơn giá</th>
+                        <th>Số tiền</th>
+                        <th>Trạng thái</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedHistoryItem.fines.map((fine) => (
+                        <tr key={fine.fineId}>
+                          <td>
+                            <strong>{fine.reason}</strong>
+                            {fine.note && <small>{fine.note}</small>}
+                          </td>
+                          <td>
+                            {fine.unitPrice > 0
+                              ? `${fine.quantity} × ${fine.unitPrice.toLocaleString("vi-VN")}đ`
+                              : "Tùy chỉnh"}
+                          </td>
+                          <td className="reader-debt">{`${fine.fineAmount.toLocaleString("vi-VN")}đ`}</td>
+                          <td>
+                            <Badge tone={fine.status === "PAID" ? "success" : "error"}>
+                              {fine.status === "PAID" ? "Đã thanh toán" : "Chưa thanh toán"}
+                            </Badge>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="loan-detail-no-fines">Lượt mượn này không có phí phạt phát sinh.</p>
+              )}
+            </div>
+
+            <div className="modal-actions">
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  const docId = selectedHistoryItem.documentId;
+                  setSelectedHistoryItem(null);
+                  navigate(`/reader/book-detail/review?id=${encodeURIComponent(docId)}`);
+                }}
+              >
+                Đánh giá tài liệu
+              </Button>
+              <Button
+                onClick={() => {
+                  const docId = selectedHistoryItem.documentId;
+                  setSelectedHistoryItem(null);
+                  navigate(`/reader/book-detail?id=${encodeURIComponent(docId)}`);
+                }}
+              >
+                Xem tài liệu
+              </Button>
+              <Button variant="ghost" onClick={() => setSelectedHistoryItem(null)}>Đóng</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
       {toastMsg && (
         <div className="toast-position">
           <Toast tone="info" title="Thư viện của tôi" onClose={() => setToastMsg(null)}>

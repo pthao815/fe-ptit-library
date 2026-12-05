@@ -194,6 +194,14 @@ export interface PhysicalCopyDto {
   condition?: string;
   accessionDate?: string;
   lastInventoryDate?: string;
+  currentBorrowerId?: string;
+  currentBorrowerCode?: string;
+  currentBorrowerName?: string;
+  currentBorrowDate?: string;
+  currentDueDate?: string;
+  reservedForCode?: string;
+  reservedForName?: string;
+  reservationDeadline?: string;
 }
 
 export interface PhysicalCopyRequestDto {
@@ -323,10 +331,18 @@ export interface BorrowResponseDto {
 
 export type BookReturnCondition = "NORMAL" | "DAMAGED" | "LOST";
 
+export interface ReturnFineRequestDto {
+  penaltyTypeId?: number;
+  quantity?: number;
+  customAmount?: number;
+  note?: string;
+}
+
 export interface ReturnRequestDto {
   barcode: string;
   condition?: BookReturnCondition;
   returnNote?: string;
+  fines?: ReturnFineRequestDto[];
   additionalPenaltyTypeId?: number;
   additionalFineAmount?: number;
   additionalFineNote?: string;
@@ -388,12 +404,19 @@ export interface CirculationHistoryItemDto {
   barcode: string;
   callNumber?: string;
   shelfLocation?: string;
+  userId?: string;
+  userCode?: string;
+  userFullName?: string;
+  userEmail?: string;
   borrowDate: string;
   dueDate: string;
   returnDate?: string;
+  borrowNote?: string;
+  returnNote?: string;
   renewalsCount: number;
   status: string;
   fineAmount: number;
+  fines?: FineItemDto[];
 }
 
 export interface UserFinesSummaryDto {

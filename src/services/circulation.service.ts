@@ -77,7 +77,7 @@ export const circulationService = {
   // Reader Circulation & Fines
   getMyCirculationHistory(
     status?: "BORROWING" | "RETURNED" | "OVERDUE" | string,
-    params?: PaginationParams,
+    params?: PaginationParams & { fromDate?: string; toDate?: string },
   ): Promise<PageResponse<CirculationHistoryItemDto>> {
     return http
       .get<PageResponse<CirculationHistoryItemDto>>("/api/users/me/circulation-history", {
@@ -158,6 +158,25 @@ export const circulationService = {
       .then((page) => {
         if (!Array.isArray(page?.items)) {
           throw new ApiError("Backend không trả về lịch sử mượn trả hợp lệ.", 0);
+        }
+        return page;
+      });
+  },
+
+  // Thủ thư & Quản trị: tra cứu toàn bộ lượt mượn, trả, gia hạn trong hệ thống
+  searchCirculationRecords(
+    params?: PaginationParams & {
+      keyword?: string;
+      status?: string;
+      fromDate?: string;
+      toDate?: string;
+    },
+  ): Promise<PageResponse<CirculationHistoryItemDto>> {
+    return http
+      .get<PageResponse<CirculationHistoryItemDto>>("/api/circulation/records", params ? { ...params } : undefined)
+      .then((page) => {
+        if (!Array.isArray(page?.items)) {
+          throw new ApiError("Backend không trả về danh sách lượt mượn trả hợp lệ.", 0);
         }
         return page;
       });

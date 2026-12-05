@@ -18,6 +18,11 @@ type CopyDraft = {
   status: string;
   condition: string;
   accessionDate?: string;
+  currentBorrowerName?: string;
+  currentBorrowerCode?: string;
+  currentDueDate?: string;
+  reservedForName?: string;
+  reservedForCode?: string;
 };
 
 type CurrentDigital = { fileName?: string; status?: string; pageCount?: number };
@@ -52,6 +57,11 @@ function toDraft(copy: PhysicalCopyDto, key: number): CopyDraft {
     key, id: copy.id, barcode: copy.barcode, callNumber: copy.callNumber ?? "",
     shelfLocation: copy.shelfLocation ?? "", status: copy.status ?? "",
     condition: copy.condition ?? "", accessionDate: copy.accessionDate,
+    currentBorrowerName: copy.currentBorrowerName,
+    currentBorrowerCode: copy.currentBorrowerCode,
+    currentDueDate: copy.currentDueDate,
+    reservedForName: copy.reservedForName,
+    reservedForCode: copy.reservedForCode,
   };
 }
 
@@ -394,9 +404,21 @@ function RecordEditor({ edit, id }: { edit: boolean; id?: string }) {
                     {[...new Set([...conditions, copy.condition].filter(Boolean))].map((value) => <option key={value} value={value}>{value}</option>)}
                   </CustomSelect></td>
                   <td>{circulationLocked.has(savedCopies.current.get(copy.key)?.status ?? "")
-                    ? <CustomSelect aria-label="Trạng thái lưu thông" value={copy.status} disabled title="Trạng thái này do nghiệp vụ mượn trả quản lý">
-                        <option value={copy.status}>{copyStatuses[copy.status] ?? copy.status}</option>
-                      </CustomSelect>
+                    ? <div className="copy-status-locked-cell">
+                        <CustomSelect aria-label="Trạng thái lưu thông" value={copy.status} disabled title="Trạng thái này do nghiệp vụ mượn trả quản lý">
+                          <option value={copy.status}>{copyStatuses[copy.status] ?? copy.status}</option>
+                        </CustomSelect>
+                        {copy.currentBorrowerName && (
+                          <small className="copy-holder-hint">
+                            {`${copy.currentBorrowerName} (${copy.currentBorrowerCode || "—"})${copy.currentDueDate ? ` · Hạn ${formatDate(copy.currentDueDate)}` : ""}`}
+                          </small>
+                        )}
+                        {!copy.currentBorrowerName && copy.reservedForName && (
+                          <small className="copy-holder-hint">
+                            {`Giữ cho ${copy.reservedForName} (${copy.reservedForCode || "—"})`}
+                          </small>
+                        )}
+                      </div>
                     : <CustomSelect aria-label="Trạng thái lưu thông" value={copy.status} onChange={(event) => updateCopy(copy.key, "status", event.target.value)}>
                         {optionsWith(editableStatuses, copy.status).map(([code, label]) => <option key={code} value={code}>{copyStatuses[code] ?? label}</option>)}
                       </CustomSelect>}</td>

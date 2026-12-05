@@ -17,7 +17,6 @@ export const staffNavigation: Array<{ label: string; icon: NavIcon }> = [
   { label: "Thông báo", icon: "bell" },
   { label: "Thống kê & báo cáo", icon: "chart" },
   { label: "Chính sách & Hình phạt", icon: "settings" },
-  { label: "Thông tin cá nhân", icon: "user" },
 ];
 
 export const adminNavigation: Array<{ label: string; icon: NavIcon }> = [
@@ -27,7 +26,6 @@ export const adminNavigation: Array<{ label: string; icon: NavIcon }> = [
   { label: "Quản lý tài liệu", icon: "book" },
   { label: "Chính sách & Hình phạt", icon: "settings" },
   { label: "Cấu hình tra cứu", icon: "search" },
-  { label: "Thông tin cá nhân", icon: "user" },
 ];
 
 export const workspacePaths: Readonly<Record<string, string>> = {

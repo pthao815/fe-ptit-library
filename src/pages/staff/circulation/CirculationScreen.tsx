@@ -1,17 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Avatar,
   Badge,
   Breadcrumb,
   Button,
   EmptyState,
-  Field,
   Icon,
   IconButton,
   LoadingState,
   Modal,
   SearchInput,
-  SelectField,
   Status,
   Toast,
 } from "../../../design-system";
@@ -25,9 +23,11 @@ import type {
   CopyLookupDto,
   FineItemDto,
   PenaltyTypeResponse,
+  ReturnFineRequestDto,
   UserDto,
 } from "../../../types/api";
 import BookCopyPickerModal from "./BookCopyPickerModal";
+import CirculationRecordsPanel from "./CirculationRecordsPanel";
 import ReaderPickerModal from "./ReaderPickerModal";
 
 const COPY_STATUS_LABEL: Record<string, string> = {
@@ -51,6 +51,15 @@ type ScannedBookRow = {
   copy: CopyLookupDto;
 };
 
+type ReturnFaultEntry = {
+  id: string;
+  kind: "PENALTY" | "CUSTOM";
+  penaltyTypeId: string;
+  quantity: number;
+  customAmount: string;
+  note: string;
+};
+
 type ReturnQueueItem = {
   barcode: string;
   circulationId?: number;
@@ -62,11 +71,8 @@ type ReturnQueueItem = {
   renewalsCount: number;
   overdueDays: number;
   estimatedOverdueFine: number;
-  condition: BookReturnCondition;
   returnNote: string;
-  additionalPenaltyTypeId: string;
-  additionalFineAmount: string;
-  additionalFineNote: string;
+  faults: ReturnFaultEntry[];
 };
 
 type ToastState = {
@@ -107,25 +113,59 @@ function parseNonNegativeInt(raw: string): number {
   return Math.round(parsed);
 }
 
+function computeFaultAmount(fault: ReturnFaultEntry, penaltyTypes: PenaltyTypeResponse[]): number {
+  if (fault.kind === "CUSTOM") {
+    return parseNonNegativeInt(fault.customAmount);
+  }
+  const matched = penaltyTypes.find((pt) => String(pt.id) === fault.penaltyTypeId);
+  if (!matched) return 0;
+  const qty = Math.max(1, Math.floor(fault.quantity || 1));
+  if (matched.unitPrice > 0) {
+    return matched.unitPrice * qty;
+  }
+  return parseNonNegativeInt(fault.customAmount);
+}
+
 function estimateReturnItemFines(item: ReturnQueueItem, penaltyTypes: PenaltyTypeResponse[]) {
-  const damagedPrice = getPenaltyPrice(penaltyTypes, "DAMAGED", 50000);
-  const lostPrice = getPenaltyPrice(penaltyTypes, "LOST", 200000);
   const overdueFine = Math.max(0, item.estimatedOverdueFine);
-  const conditionFine =
-    item.condition === "DAMAGED" ? damagedPrice : item.condition === "LOST" ? lostPrice : 0;
-  const additionalFine = parseNonNegativeInt(item.additionalFineAmount);
+  let penaltyFine = 0;
+  let customFine = 0;
+  for (const fault of item.faults) {
+    const amount = computeFaultAmount(fault, penaltyTypes);
+    if (fault.kind === "CUSTOM") customFine += amount;
+    else penaltyFine += amount;
+  }
   return {
     overdueFine,
-    conditionFine,
-    additionalFine,
-    total: overdueFine + conditionFine + additionalFine,
+    penaltyFine,
+    customFine,
+    total: overdueFine + penaltyFine + customFine,
   };
+}
+
+function deriveReturnCondition(
+  faults: ReturnFaultEntry[],
+  penaltyTypes: PenaltyTypeResponse[],
+): BookReturnCondition {
+  let condition: BookReturnCondition = "NORMAL";
+  for (const fault of faults) {
+    if (fault.kind !== "PENALTY") continue;
+    const matched = penaltyTypes.find((pt) => String(pt.id) === fault.penaltyTypeId);
+    const code = matched?.code?.toUpperCase() ?? "";
+    if (code === "LOST") return "LOST";
+    if (code === "DAMAGED") condition = "DAMAGED";
+  }
+  return condition;
 }
 
 function loanRowState(
   row: ScannedBookRow,
-  readerCode?: string,
+  readerCode: string | undefined,
+  activeLoanDocumentIds: Set<string>,
 ): { tone: "success" | "warning" | "error" | "neutral"; label: string; blocking: boolean } {
+  if (activeLoanDocumentIds.has(row.copy.documentId.toLowerCase())) {
+    return { tone: "error", label: "Bạn đọc đang mượn đầu sách này", blocking: true };
+  }
   const { status, reservedFor } = row.copy;
   if (status === "AVAILABLE") {
     return { tone: "success", label: COPY_STATUS_LABEL.AVAILABLE, blocking: false };
@@ -211,6 +251,7 @@ function ReaderInformationCard({
 function LoanTransaction({
   items,
   readerCode,
+  activeLoanDocumentIds,
   addingBarcode,
   scanError,
   onClearScanError,
@@ -222,6 +263,7 @@ function LoanTransaction({
 }: {
   items: ScannedBookRow[];
   readerCode?: string;
+  activeLoanDocumentIds: Set<string>;
   addingBarcode: boolean;
   scanError: string | null;
   onClearScanError: () => void;
@@ -232,7 +274,7 @@ function LoanTransaction({
   onConfirm: () => void;
 }) {
   const [barcodeInput, setBarcodeInput] = useState("");
-  const hasBlockingItems = items.some((item) => loanRowState(item, readerCode).blocking);
+  const hasBlockingItems = items.some((item) => loanRowState(item, readerCode, activeLoanDocumentIds).blocking);
 
   const handleAdd = async () => {
     const trimmed = barcodeInput.trim();
@@ -317,7 +359,7 @@ function LoanTransaction({
               </thead>
               <tbody>
                 {items.map((item) => {
-                  const state = loanRowState(item, readerCode);
+                  const state = loanRowState(item, readerCode, activeLoanDocumentIds);
                   const { copy } = item;
                   const byline = [copy.authors.join(", "), copy.publicationYear].filter(Boolean).join(" · ");
                   return (
@@ -346,7 +388,7 @@ function LoanTransaction({
           <div>
             <span>Tổng tài liệu</span>
             <strong>{String(items.length).padStart(2, "0")} cuốn</strong>
-            {hasBlockingItems && <small>Bỏ các tài liệu không sẵn sàng trước khi xác nhận</small>}
+            {hasBlockingItems && <small>Bỏ các tài liệu không hợp lệ trước khi xác nhận</small>}
           </div>
           <Button icon="success" disabled={items.length === 0 || hasBlockingItems} onClick={onConfirm}>
             Xác nhận cho mượn
@@ -363,7 +405,6 @@ function ReturnTransaction({
   loadingActiveLoans,
   activeLoansError,
   onReloadActiveLoans,
-  onOpenReaderPicker,
   returnItems,
   penaltyTypes,
   addingReturnBarcode,
@@ -373,6 +414,9 @@ function ReturnTransaction({
   onToggleLoanSelection,
   onToggleSelectAllLoans,
   onUpdateReturnItem,
+  onAddFault,
+  onUpdateFault,
+  onRemoveFault,
   onRemoveReturnItem,
   onClearReturnItems,
   onConfirm,
@@ -387,7 +431,6 @@ function ReturnTransaction({
   loadingActiveLoans: boolean;
   activeLoansError: string | null;
   onReloadActiveLoans: () => void;
-  onOpenReaderPicker: () => void;
   returnItems: ReturnQueueItem[];
   penaltyTypes: PenaltyTypeResponse[];
   addingReturnBarcode: boolean;
@@ -397,6 +440,9 @@ function ReturnTransaction({
   onToggleLoanSelection: (loan: CirculationHistoryItemDto) => void;
   onToggleSelectAllLoans: () => void;
   onUpdateReturnItem: (barcode: string, patch: Partial<ReturnQueueItem>) => void;
+  onAddFault: (barcode: string, kind: "PENALTY" | "CUSTOM") => void;
+  onUpdateFault: (barcode: string, faultId: string, patch: Partial<ReturnFaultEntry>) => void;
+  onRemoveFault: (barcode: string, faultId: string) => void;
   onRemoveReturnItem: (barcode: string) => void;
   onClearReturnItems: () => void;
   onConfirm: () => void;
@@ -408,8 +454,17 @@ function ReturnTransaction({
 }) {
   const [barcodeInput, setBarcodeInput] = useState("");
   const overduePrice = getPenaltyPrice(penaltyTypes, "OVERDUE", 5000);
-  const damagedPrice = getPenaltyPrice(penaltyTypes, "DAMAGED", 50000);
-  const lostPrice = getPenaltyPrice(penaltyTypes, "LOST", 200000);
+  const todayText = useMemo(() => formatViDate(new Date().toISOString()), []);
+
+  const selectablePenalties = useMemo(
+    () =>
+      penaltyTypes.filter(
+        (pt) =>
+          pt.code.toUpperCase() !== "OVERDUE" &&
+          !(pt.code.toUpperCase() === "OTHER" && pt.unitPrice === 0),
+      ),
+    [penaltyTypes],
+  );
 
   const selectedBarcodes = useMemo(
     () => new Set(returnItems.map((item) => item.barcode.toLowerCase())),
@@ -425,19 +480,14 @@ function ReturnTransaction({
       (acc, item) => {
         const breakdown = estimateReturnItemFines(item, penaltyTypes);
         acc.overdue += breakdown.overdueFine;
-        acc.condition += breakdown.conditionFine;
-        acc.additional += breakdown.additionalFine;
+        acc.penalty += breakdown.penaltyFine;
+        acc.custom += breakdown.customFine;
         acc.total += breakdown.total;
         return acc;
       },
-      { overdue: 0, condition: 0, additional: 0, total: 0 },
+      { overdue: 0, penalty: 0, custom: 0, total: 0 },
     );
   }, [returnItems, penaltyTypes]);
-
-  const selectableAdditionalPenalties = useMemo(
-    () => penaltyTypes.filter((pt) => pt.code.toUpperCase() !== "OVERDUE"),
-    [penaltyTypes],
-  );
 
   const handleScanAdd = async () => {
     const trimmed = barcodeInput.trim();
@@ -481,7 +531,7 @@ function ReturnTransaction({
               size="sm"
               icon="book"
               title="Bạn đọc hiện không mượn tài liệu nào"
-              description="Bạn vẫn có thể quét trực tiếp mã cá biệt của cuốn sách khác ở ô bên dưới."
+              description="Không có lượt mượn đang mở nào của bạn đọc này."
             />
           ) : (
             <div className="transaction-table-wrap">
@@ -548,51 +598,41 @@ function ReturnTransaction({
           )}
         </section>
       ) : (
-        <div className="return-reader-prompt">
+        <div className="transaction-scan">
           <div>
-            <Icon name="users" size={18} />
-            <div>
-              <strong>Chọn bạn đọc để hiện toàn bộ danh sách đang mượn</strong>
-              <p>Chọn bạn đọc để tick nhanh nhiều cuốn cần trả, hoặc quét trực tiếp mã cá biệt ở ô bên dưới.</p>
-            </div>
+            <p className="eyebrow">QUÉT NHANH MÃ CÁ BIỆT</p>
+            <h2>Thêm sách vào danh sách trả</h2>
+            <p>Chọn bạn đọc ở phía trên để hiện toàn bộ sách đang mượn, hoặc quét trực tiếp mã cá biệt tại đây.</p>
           </div>
+          <form
+            className="scan-input"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleScanAdd();
+            }}
+          >
+            <Icon name="book" />
+            <input
+              value={barcodeInput}
+              onChange={(event) => {
+                setBarcodeInput(event.target.value);
+                if (returnScanError) onClearReturnScanError();
+              }}
+              placeholder="Quét mã cá biệt cần nhận trả..."
+              aria-label="Mã cá biệt nhận trả"
+            />
+            <Button type="submit" loading={addingReturnBarcode} disabled={!barcodeInput.trim()}>
+              Thêm vào danh sách
+            </Button>
+          </form>
+          {returnScanError && (
+            <div className="scan-inline-error" role="alert">
+              <Icon name="error" size={16} />
+              <span>{returnScanError}</span>
+            </div>
+          )}
         </div>
       )}
-
-      <div className="transaction-scan">
-        <div>
-          <p className="eyebrow">QUÉT NHANH MÃ CÁ BIỆT</p>
-          <h2>Thêm sách vào danh sách trả</h2>
-          <p>Quét hoặc nhập mã cá biệt của cuốn sách đang được mượn để thêm trực tiếp vào phiếu nhận trả.</p>
-        </div>
-        <form
-          className="scan-input"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void handleScanAdd();
-          }}
-        >
-          <Icon name="book" />
-          <input
-            value={barcodeInput}
-            onChange={(event) => {
-              setBarcodeInput(event.target.value);
-              if (returnScanError) onClearReturnScanError();
-            }}
-            placeholder="Quét mã cá biệt cần nhận trả..."
-            aria-label="Mã cá biệt nhận trả"
-          />
-          <Button type="submit" loading={addingReturnBarcode} disabled={!barcodeInput.trim()}>
-            Thêm vào danh sách
-          </Button>
-        </form>
-        {returnScanError && (
-          <div className="scan-inline-error" role="alert">
-            <Icon name="error" size={16} />
-            <span>{returnScanError}</span>
-          </div>
-        )}
-      </div>
 
       <section className="return-card">
         <div className="transaction-panel-heading">
@@ -600,7 +640,7 @@ function ReturnTransaction({
             <h2>Danh sách nhận trả &amp; xử lý phạt</h2>
             <p>
               {returnItems.length > 0
-                ? `${String(returnItems.length).padStart(2, "0")} tài liệu sẵn sàng nhận trả · Có thể chọn tình trạng và thêm phạt bổ sung cho từng cuốn`
+                ? `${String(returnItems.length).padStart(2, "0")} tài liệu sẵn sàng nhận trả · Nhấn “+ Thêm lỗi” (số lượng × đơn giá) hoặc “+ Phạt thêm” trên từng sách`
                 : "Chưa chọn tài liệu nào để nhận trả"}
             </p>
           </div>
@@ -614,139 +654,238 @@ function ReturnTransaction({
             size="sm"
             icon="arrow-left"
             title="Chưa có sách trong danh sách nhận trả"
-            description="Chọn tài liệu từ danh sách đang mượn của bạn đọc phía trên hoặc quét mã cá biệt để thêm vào đây."
+            description={
+              currentReader
+                ? "Tích chọn các tài liệu đang mượn của bạn đọc ở bảng phía trên để đưa vào phiếu nhận trả."
+                : "Chọn bạn đọc hoặc quét mã cá biệt của cuốn sách đang mượn để thêm vào đây."
+            }
           />
         ) : (
           <>
-            <div className="return-queue-list">
-              {returnItems.map((item) => {
-                const breakdown = estimateReturnItemFines(item, penaltyTypes);
-                return (
-                  <article key={item.barcode} className="return-queue-item">
-                    <div className="return-queue-item-head">
-                      <div className="transaction-book">
-                        <span><Icon name="book" /></span>
-                        <div>
-                          <div className="return-queue-badges">
-                            {item.overdueDays > 0 ? (
-                              <Badge tone="error">{`QUÁ HẠN ${item.overdueDays} NGÀY`}</Badge>
-                            ) : (
-                              <Badge tone="success">TRONG HẠN</Badge>
-                            )}
-                            <code>{item.barcode}</code>
-                          </div>
-                          <strong>{item.documentTitle}</strong>
-                          <small>
-                            {item.borrowerName} ({item.borrowerCode}) · Mượn {formatViDate(item.borrowDate)} · Hạn trả {formatViDate(item.dueDate)}
-                          </small>
-                        </div>
-                      </div>
-                      <div className="return-queue-item-total">
-                        <div>
-                          <small>Dự kiến phạt</small>
-                          <strong className={breakdown.total > 0 ? "debt-value" : undefined}>
-                            {`${breakdown.total.toLocaleString("vi-VN")}đ`}
-                          </strong>
-                        </div>
-                        <IconButton
-                          label={`Bỏ ${item.documentTitle} khỏi danh sách trả`}
-                          icon="close"
-                          onClick={() => onRemoveReturnItem(item.barcode)}
-                        />
-                      </div>
-                    </div>
+            <div className="transaction-table-wrap return-fine-table-wrap">
+              <table className="transaction-table return-fine-table">
+                <thead>
+                  <tr>
+                    <th>Tài liệu</th>
+                    <th>Ngày mượn</th>
+                    <th>Ngày trả</th>
+                    <th>Tiền phạt</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {returnItems.map((item) => {
+                    const breakdown = estimateReturnItemFines(item, penaltyTypes);
+                    const hasSubPanel = item.overdueDays > 0 || item.faults.length > 0 || item.returnNote.length > 0;
+                    return (
+                      <Fragment key={item.barcode}>
+                        <tr className={hasSubPanel ? "return-book-row has-subrow" : "return-book-row"}>
+                          <td>
+                            <div className="transaction-book">
+                              <span><Icon name="book" /></span>
+                              <div>
+                                <div className="return-queue-badges">
+                                  {item.overdueDays > 0 ? (
+                                    <Badge tone="error">{`QUÁ HẠN ${item.overdueDays} NGÀY`}</Badge>
+                                  ) : (
+                                    <Badge tone="success">TRONG HẠN</Badge>
+                                  )}
+                                  <code>{item.barcode}</code>
+                                </div>
+                                <strong>{item.documentTitle}</strong>
+                                <small>{item.borrowerName} ({item.borrowerCode})</small>
+                              </div>
+                            </div>
+                          </td>
+                          <td>{formatViDate(item.borrowDate)}</td>
+                          <td>
+                            <div className="return-date-cell">
+                              <strong>{todayText}</strong>
+                              <small className={item.overdueDays > 0 ? "overdue-date" : undefined}>
+                                Hạn: {formatViDate(item.dueDate)}
+                              </small>
+                            </div>
+                          </td>
+                          <td>
+                            <strong className={breakdown.total > 0 ? "reader-debt" : undefined}>
+                              {`${breakdown.total.toLocaleString("vi-VN")}đ`}
+                            </strong>
+                          </td>
+                          <td>
+                            <div className="return-row-actions">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                icon="plus"
+                                disabled={selectablePenalties.length === 0}
+                                onClick={() => onAddFault(item.barcode, "PENALTY")}
+                              >
+                                Thêm lỗi
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => onAddFault(item.barcode, "CUSTOM")}
+                              >
+                                + Phạt thêm
+                              </Button>
+                              <IconButton
+                                label={`Bỏ ${item.documentTitle} khỏi danh sách trả`}
+                                icon="close"
+                                onClick={() => onRemoveReturnItem(item.barcode)}
+                              />
+                            </div>
+                          </td>
+                        </tr>
 
-                    <div className="return-item-fields">
-                      <SelectField
-                        label="Tình trạng khi trả"
-                        value={item.condition}
-                        onChange={(event) =>
-                          onUpdateReturnItem(item.barcode, {
-                            condition: event.target.value as BookReturnCondition,
-                          })
-                        }
-                      >
-                        <option value="NORMAL">Tốt — không hư hỏng (0đ)</option>
-                        <option value="DAMAGED">{`Hư hỏng (+${damagedPrice.toLocaleString("vi-VN")}đ)`}</option>
-                        <option value="LOST">{`Mất tài liệu (+${lostPrice.toLocaleString("vi-VN")}đ)`}</option>
-                      </SelectField>
+                        <tr className="return-faults-subrow">
+                          <td colSpan={5}>
+                            <div className="return-faults-box">
+                              {item.overdueDays > 0 && (
+                                <div className="return-fault-entry auto-overdue">
+                                  <div className="fault-entry-label">
+                                    <Badge tone="error">Quá hạn (Tự động)</Badge>
+                                    <span>Trả sách quá hạn {item.overdueDays} ngày</span>
+                                  </div>
+                                  <span className="fault-unit-price">
+                                    {`${overduePrice.toLocaleString("vi-VN")}đ / Ngày`}
+                                  </span>
+                                  <span className="fault-qty-readonly">{`× ${item.overdueDays}`}</span>
+                                  <strong className="fault-line-total reader-debt">
+                                    {`${item.estimatedOverdueFine.toLocaleString("vi-VN")}đ`}
+                                  </strong>
+                                  <span />
+                                </div>
+                              )}
 
-                      <Field
-                        label="Ghi chú nhận trả"
-                        value={item.returnNote}
-                        onChange={(event) =>
-                          onUpdateReturnItem(item.barcode, { returnNote: event.target.value })
-                        }
-                        placeholder="Ghi chú tình trạng sách (tùy chọn)..."
-                      />
-                    </div>
+                              {item.faults.map((fault) => {
+                                const lineTotal = computeFaultAmount(fault, penaltyTypes);
+                                if (fault.kind === "PENALTY") {
+                                  const selectedPt = penaltyTypes.find(
+                                    (pt) => String(pt.id) === fault.penaltyTypeId,
+                                  );
+                                  const unitPrice = selectedPt?.unitPrice ?? 0;
+                                  const unitName = selectedPt?.unitName || "Đơn vị";
+                                  return (
+                                    <div key={fault.id} className="return-fault-entry">
+                                      <select
+                                        className="fault-select"
+                                        aria-label="Chọn loại lỗi"
+                                        value={fault.penaltyTypeId}
+                                        onChange={(event) =>
+                                          onUpdateFault(item.barcode, fault.id, {
+                                            penaltyTypeId: event.target.value,
+                                          })
+                                        }
+                                      >
+                                        {selectablePenalties.map((pt) => (
+                                          <option key={pt.id} value={String(pt.id)}>
+                                            {`${pt.name} (${pt.unitPrice.toLocaleString("vi-VN")}đ/${pt.unitName})`}
+                                          </option>
+                                        ))}
+                                      </select>
 
-                    <div className="return-item-fine-row">
-                      <SelectField
-                        label="Phạt bổ sung tại quầy"
-                        value={item.additionalPenaltyTypeId}
-                        onChange={(event) => {
-                          const nextVal = event.target.value;
-                          if (!nextVal) {
-                            onUpdateReturnItem(item.barcode, {
-                              additionalPenaltyTypeId: "",
-                              additionalFineAmount: "",
-                              additionalFineNote: "",
-                            });
-                            return;
-                          }
-                          if (nextVal === "CUSTOM") {
-                            onUpdateReturnItem(item.barcode, { additionalPenaltyTypeId: "CUSTOM" });
-                            return;
-                          }
-                          const matched = penaltyTypes.find((pt) => String(pt.id) === nextVal);
-                          onUpdateReturnItem(item.barcode, {
-                            additionalPenaltyTypeId: nextVal,
-                            additionalFineAmount:
-                              matched && matched.unitPrice > 0
-                                ? String(matched.unitPrice)
-                                : item.additionalFineAmount,
-                          });
-                        }}
-                      >
-                        <option value="">Không có phạt bổ sung</option>
-                        {selectableAdditionalPenalties.map((pt) => (
-                          <option key={pt.id} value={String(pt.id)}>
-                            {`${pt.name} (${pt.unitPrice.toLocaleString("vi-VN")}đ/${pt.unitName})`}
-                          </option>
-                        ))}
-                        <option value="CUSTOM">Phạt khác (nhập số tiền tùy chỉnh)</option>
-                      </SelectField>
+                                      <span className="fault-unit-price">
+                                        {`${unitPrice.toLocaleString("vi-VN")}đ / ${unitName}`}
+                                      </span>
 
-                      <Field
-                        label="Số tiền phạt thêm (VNĐ)"
-                        type="number"
-                        min={0}
-                        step={1000}
-                        value={item.additionalFineAmount}
-                        onChange={(event) => {
-                          const val = event.target.value;
-                          onUpdateReturnItem(item.barcode, {
-                            additionalFineAmount: val,
-                            additionalPenaltyTypeId:
-                              val && !item.additionalPenaltyTypeId ? "CUSTOM" : item.additionalPenaltyTypeId,
-                          });
-                        }}
-                        placeholder="0"
-                      />
+                                      <label className="fault-qty-input">
+                                        <span>SL</span>
+                                        <input
+                                          type="number"
+                                          min={1}
+                                          step={1}
+                                          value={fault.quantity}
+                                          onChange={(event) => {
+                                            const parsed = Math.max(1, Math.floor(Number(event.target.value) || 1));
+                                            onUpdateFault(item.barcode, fault.id, { quantity: parsed });
+                                          }}
+                                        />
+                                      </label>
 
-                      <Field
-                        label="Lý do phạt bổ sung"
-                        value={item.additionalFineNote}
-                        onChange={(event) =>
-                          onUpdateReturnItem(item.barcode, { additionalFineNote: event.target.value })
-                        }
-                        placeholder="VD: Làm bẩn bìa, ghi chú lên trang..."
-                      />
-                    </div>
-                  </article>
-                );
-              })}
+                                      <input
+                                        type="text"
+                                        className="fault-note-input"
+                                        value={fault.note}
+                                        onChange={(event) =>
+                                          onUpdateFault(item.barcode, fault.id, { note: event.target.value })
+                                        }
+                                        placeholder="Ghi chú chi tiết lỗi (tùy chọn)..."
+                                      />
+
+                                      <strong className="fault-line-total reader-debt">
+                                        {`${lineTotal.toLocaleString("vi-VN")}đ`}
+                                      </strong>
+
+                                      <IconButton
+                                        label="Xóa lỗi"
+                                        icon="close"
+                                        onClick={() => onRemoveFault(item.barcode, fault.id)}
+                                      />
+                                    </div>
+                                  );
+                                }
+
+                                return (
+                                  <div key={fault.id} className="return-fault-entry custom-fine-entry">
+                                    <Badge tone="warning">Phạt thêm</Badge>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      step={1000}
+                                      className="fault-amount-input"
+                                      value={fault.customAmount}
+                                      onChange={(event) =>
+                                        onUpdateFault(item.barcode, fault.id, {
+                                          customAmount: event.target.value,
+                                        })
+                                      }
+                                      placeholder="Số tiền (VNĐ)"
+                                      aria-label="Số tiền phạt thêm"
+                                    />
+                                    <input
+                                      type="text"
+                                      className="fault-note-input"
+                                      value={fault.note}
+                                      onChange={(event) =>
+                                        onUpdateFault(item.barcode, fault.id, { note: event.target.value })
+                                      }
+                                      placeholder="Nhập lý do phạt thêm (VD: Làm bẩn bìa, mất tem...)"
+                                      aria-label="Lý do phạt thêm"
+                                    />
+                                    <strong className="fault-line-total reader-debt">
+                                      {`${lineTotal.toLocaleString("vi-VN")}đ`}
+                                    </strong>
+                                    <IconButton
+                                      label="Xóa khoản phạt thêm"
+                                      icon="close"
+                                      onClick={() => onRemoveFault(item.barcode, fault.id)}
+                                    />
+                                  </div>
+                                );
+                              })}
+
+                              <div className="return-subrow-note">
+                                <input
+                                  type="text"
+                                  value={item.returnNote}
+                                  onChange={(event) =>
+                                    onUpdateReturnItem(item.barcode, { returnNote: event.target.value })
+                                  }
+                                  placeholder="Ghi chú chung khi nhận trả sách (tùy chọn)..."
+                                  aria-label={`Ghi chú nhận trả cho ${item.documentTitle}`}
+                                />
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
 
             <div className="return-debt-summary">
@@ -755,7 +894,7 @@ function ReturnTransaction({
                 <span>
                   <strong>Tổng công nợ dự kiến cho {returnItems.length} tài liệu</strong>
                   <small>
-                    {`Quá hạn: ${totals.overdue.toLocaleString("vi-VN")}đ · Hư hỏng/mất: ${totals.condition.toLocaleString("vi-VN")}đ · Phạt bổ sung: ${totals.additional.toLocaleString("vi-VN")}đ`}
+                    {`Quá hạn: ${totals.overdue.toLocaleString("vi-VN")}đ · Lỗi vi phạm: ${totals.penalty.toLocaleString("vi-VN")}đ · Phạt thêm: ${totals.custom.toLocaleString("vi-VN")}đ`}
                   </small>
                 </span>
               </div>
@@ -792,7 +931,10 @@ function ReturnTransaction({
                     {fine.status === "PAID" ? "ĐÃ THU" : "CHƯA THU"}
                   </Badge>
                   <strong>{fine.reason}</strong>
-                  <small>{fine.barcode ? `Mã vạch: ${fine.barcode}` : ""}</small>
+                  <small>
+                    {fine.barcode ? `Mã vạch: ${fine.barcode}` : ""}
+                    {fine.unitPrice > 0 ? ` · ${fine.quantity} × ${fine.unitPrice.toLocaleString("vi-VN")}đ` : ""}
+                  </small>
                 </div>
                 <div>
                   <span>{`${fine.fineAmount.toLocaleString("vi-VN")}đ`}</span>
@@ -818,6 +960,7 @@ function ReturnTransaction({
 export default function CirculationScreen() {
   const [activeTab, setActiveTab] = useState("Cho mượn");
   const readerLookupSeq = useRef(0);
+  const faultIdSeq = useRef(0);
   const [readerQuery, setReaderQuery] = useState("");
   const [findingReader, setFindingReader] = useState(false);
   const [readerPickerOpen, setReaderPickerOpen] = useState(false);
@@ -846,9 +989,25 @@ export default function CirculationScreen() {
   const [renewBarcode, setRenewBarcode] = useState("");
   const [renewTargetTitle, setRenewTargetTitle] = useState<string | null>(null);
 
+  const [recordsRefreshToken, setRecordsRefreshToken] = useState(0);
   const [processing, setProcessing] = useState(false);
   const [confirmation, setConfirmation] = useState<"loan" | "return" | "renew" | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
+
+  const activeLoanDocumentIds = useMemo(
+    () => new Set(activeLoans.map((loan) => loan.documentId.toLowerCase())),
+    [activeLoans],
+  );
+
+  const selectablePenalties = useMemo(
+    () =>
+      penaltyTypes.filter(
+        (pt) =>
+          pt.code.toUpperCase() !== "OVERDUE" &&
+          !(pt.code.toUpperCase() === "OTHER" && pt.unitPrice === 0),
+      ),
+    [penaltyTypes],
+  );
 
   useEffect(() => {
     if (!getAccessToken()) return;
@@ -919,10 +1078,16 @@ export default function CirculationScreen() {
     const seq = ++readerLookupSeq.current;
     setFindingReader(true);
     try {
-      const data = await userService.searchAdminUsers({ keyword, role: "READER", page: 0, size: 10 });
+      const data = await userService.searchAdminUsers({
+        keyword,
+        role: "READER",
+        status: "ACTIVE",
+        page: 0,
+        size: 10,
+      });
       if (seq !== readerLookupSeq.current) return;
       if (data.items.length === 0) {
-        setToast({ tone: "error", text: `Không tìm thấy bạn đọc khớp với "${keyword}".` });
+        setToast({ tone: "error", text: `Không tìm thấy bạn đọc đang hoạt động khớp với "${keyword}".` });
         return;
       }
       const exactCodeMatch = data.items.find(
@@ -962,6 +1127,20 @@ export default function CirculationScreen() {
         return false;
       }
 
+      if (loanItems.some((item) => item.copy.documentId.toLowerCase() === copy.documentId.toLowerCase())) {
+        const msg = `Đầu sách "${copy.documentTitle}" đã có 1 bản trong danh sách cho mượn. Mỗi bạn đọc chỉ được mượn 1 bản cho mỗi đầu sách.`;
+        setLoanScanError(msg);
+        setToast({ tone: "error", text: msg });
+        return false;
+      }
+
+      if (activeLoanDocumentIds.has(copy.documentId.toLowerCase())) {
+        const msg = `Bạn đọc ${currentReader?.fullName ?? ""} hiện đang mượn một bản của đầu sách "${copy.documentTitle}".`;
+        setLoanScanError(msg);
+        setToast({ tone: "error", text: msg });
+        return false;
+      }
+
       const isAvailable = copy.status === "AVAILABLE";
       const isReservedForReader =
         copy.status === "RESERVED" &&
@@ -995,6 +1174,7 @@ export default function CirculationScreen() {
   const handlePickCopyFromModal = (copy: CopyLookupDto) => {
     setLoanItems((prev) => {
       if (prev.some((item) => item.barcode.toLowerCase() === copy.barcode.toLowerCase())) return prev;
+      if (prev.some((item) => item.copy.documentId.toLowerCase() === copy.documentId.toLowerCase())) return prev;
       return [...prev, { barcode: copy.barcode, copy }];
     });
     setLoanScanError(null);
@@ -1015,11 +1195,8 @@ export default function CirculationScreen() {
         renewalsCount: loan.renewalsCount,
         overdueDays,
         estimatedOverdueFine: overdueDays * overduePrice,
-        condition: "NORMAL",
         returnNote: "",
-        additionalPenaltyTypeId: "",
-        additionalFineAmount: "",
-        additionalFineNote: "",
+        faults: [],
       };
     },
     [penaltyTypes],
@@ -1083,11 +1260,8 @@ export default function CirculationScreen() {
         renewalsCount: loan.renewalsCount,
         overdueDays: loan.overdueDays,
         estimatedOverdueFine: loan.estimatedOverdueFine,
-        condition: "NORMAL",
         returnNote: "",
-        additionalPenaltyTypeId: "",
-        additionalFineAmount: "",
-        additionalFineNote: "",
+        faults: [],
       };
       setReturnItems((prev) => {
         if (prev.some((item) => item.barcode.toLowerCase() === copy.barcode.toLowerCase())) return prev;
@@ -1107,6 +1281,48 @@ export default function CirculationScreen() {
   const handleUpdateReturnItem = (barcode: string, patch: Partial<ReturnQueueItem>) => {
     setReturnItems((prev) =>
       prev.map((item) => (item.barcode === barcode ? { ...item, ...patch } : item)),
+    );
+  };
+
+  const handleAddFault = (barcode: string, kind: "PENALTY" | "CUSTOM") => {
+    const defaultPenaltyId = kind === "PENALTY" && selectablePenalties.length > 0
+      ? String(selectablePenalties[0].id)
+      : "";
+    const nextEntry: ReturnFaultEntry = {
+      id: `fault-${++faultIdSeq.current}`,
+      kind,
+      penaltyTypeId: defaultPenaltyId,
+      quantity: 1,
+      customAmount: "",
+      note: "",
+    };
+    setReturnItems((prev) =>
+      prev.map((item) =>
+        item.barcode === barcode ? { ...item, faults: [...item.faults, nextEntry] } : item,
+      ),
+    );
+  };
+
+  const handleUpdateFault = (barcode: string, faultId: string, patch: Partial<ReturnFaultEntry>) => {
+    setReturnItems((prev) =>
+      prev.map((item) =>
+        item.barcode === barcode
+          ? {
+              ...item,
+              faults: item.faults.map((f) => (f.id === faultId ? { ...f, ...patch } : f)),
+            }
+          : item,
+      ),
+    );
+  };
+
+  const handleRemoveFault = (barcode: string, faultId: string) => {
+    setReturnItems((prev) =>
+      prev.map((item) =>
+        item.barcode === barcode
+          ? { ...item, faults: item.faults.filter((f) => f.id !== faultId) }
+          : item,
+      ),
     );
   };
 
@@ -1130,6 +1346,24 @@ export default function CirculationScreen() {
     } finally {
       setPayingFineId(null);
     }
+  };
+
+  const validateReturnItemsBeforeConfirm = (): boolean => {
+    for (const item of returnItems) {
+      for (const fault of item.faults) {
+        if (fault.kind === "CUSTOM") {
+          const amount = parseNonNegativeInt(fault.customAmount);
+          if (amount > 0 && !fault.note.trim()) {
+            setToast({
+              tone: "warning",
+              text: `Vui lòng nhập lý do phạt thêm cho tài liệu "${item.documentTitle}".`,
+            });
+            return false;
+          }
+        }
+      }
+    }
+    return true;
   };
 
   const actionLabel =
@@ -1173,6 +1407,7 @@ export default function CirculationScreen() {
         });
         setLoanItems([]);
         setLoanScanError(null);
+        setRecordsRefreshToken((v) => v + 1);
         void loadReaderActiveLoans(currentReader.id);
       } else if (mode === "return") {
         const succeededBarcodes = new Set<string>();
@@ -1181,21 +1416,34 @@ export default function CirculationScreen() {
         let totalFinesAmount = 0;
 
         for (const item of returnItems) {
-          const parsedAdditionalAmount = parseNonNegativeInt(item.additionalFineAmount);
-          const numericPenaltyId =
-            item.additionalPenaltyTypeId && item.additionalPenaltyTypeId !== "CUSTOM"
-              ? Number(item.additionalPenaltyTypeId)
-              : undefined;
+          const payloadFines: ReturnFineRequestDto[] = [];
+          for (const fault of item.faults) {
+            if (fault.kind === "PENALTY" && fault.penaltyTypeId) {
+              const idNum = Number(fault.penaltyTypeId);
+              if (Number.isSafeInteger(idNum) && idNum > 0) {
+                payloadFines.push({
+                  penaltyTypeId: idNum,
+                  quantity: Math.max(1, Math.floor(fault.quantity || 1)),
+                  note: fault.note.trim() || undefined,
+                });
+              }
+            } else if (fault.kind === "CUSTOM") {
+              const amt = parseNonNegativeInt(fault.customAmount);
+              if (amt > 0) {
+                payloadFines.push({
+                  customAmount: amt,
+                  note: fault.note.trim() || undefined,
+                });
+              }
+            }
+          }
 
           try {
             const result = await circulationService.returnBook({
               barcode: item.barcode,
-              condition: item.condition,
+              condition: deriveReturnCondition(item.faults, penaltyTypes),
               returnNote: item.returnNote.trim() || undefined,
-              additionalPenaltyTypeId:
-                numericPenaltyId && Number.isSafeInteger(numericPenaltyId) ? numericPenaltyId : undefined,
-              additionalFineAmount: parsedAdditionalAmount > 0 ? parsedAdditionalAmount : undefined,
-              additionalFineNote: item.additionalFineNote.trim() || undefined,
+              fines: payloadFines.length > 0 ? payloadFines : undefined,
             });
             succeededBarcodes.add(item.barcode.toLowerCase());
             totalFinesAmount += result.totalFineAmount ?? 0;
@@ -1232,6 +1480,7 @@ export default function CirculationScreen() {
           setReturnItems((prev) =>
             prev.filter((item) => !succeededBarcodes.has(item.barcode.toLowerCase())),
           );
+          setRecordsRefreshToken((v) => v + 1);
           if (currentReader) {
             void loadReaderActiveLoans(currentReader.id);
           }
@@ -1264,6 +1513,7 @@ export default function CirculationScreen() {
         });
         setRenewBarcode("");
         setRenewTargetTitle(null);
+        setRecordsRefreshToken((v) => v + 1);
         if (currentReader) {
           void loadReaderActiveLoans(currentReader.id);
         }
@@ -1279,6 +1529,8 @@ export default function CirculationScreen() {
     }
   };
 
+  const isRecordsTab = activeTab === "Tra cứu mượn trả";
+
   return (
     <div className="circulation-screen">
       <div className="circulation-page-heading">
@@ -1286,7 +1538,7 @@ export default function CirculationScreen() {
           <Breadcrumb items={["Không gian nghiệp vụ", "Lưu thông"]} />
           <p className="eyebrow">NGHIỆP VỤ LƯU THÔNG</p>
           <h1>Lưu thông tài liệu</h1>
-          <p>Cho mượn, nhận trả nhiều tài liệu, xử lý phạt bổ sung và gia hạn tại quầy.</p>
+          <p>Cho mượn, nhận trả theo danh mục lỗi phạt, gia hạn và tra cứu lượt lưu thông.</p>
         </div>
         <Badge tone="success"><Status tone="success">Quầy 01 đang hoạt động</Status></Badge>
       </div>
@@ -1305,47 +1557,53 @@ export default function CirculationScreen() {
               <Icon name="book" />
             ) : tab === "Nhận trả" ? (
               <Icon name="arrow-left" />
-            ) : (
+            ) : tab === "Gia hạn" ? (
               <Icon name="sparkle" />
+            ) : (
+              <Icon name="search" />
             )}
             {tab}
           </button>
         ))}
       </div>
 
-      <section className="circulation-search-area circulation-reader-toolbar">
-        <form
-          className="staff-reader-search"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void handleQuickFindReader();
-          }}
-        >
-          <SearchInput
-            value={readerQuery}
-            onChange={(event) => setReaderQuery(event.target.value)}
-            placeholder="Nhập hoặc quét mã bạn đọc, họ tên, email..."
-          />
-          <Button type="submit" icon="search" loading={findingReader}>
-            Tìm bạn đọc
-          </Button>
-        </form>
-        <span>
-          <Icon name="info" size={14} />
-          Quét mã khớp 1 bạn đọc sẽ tự chọn; nếu có nhiều kết quả sẽ mở cửa sổ chọn nhanh.
-        </span>
-      </section>
+      {!isRecordsTab && (
+        <>
+          <section className="circulation-search-area circulation-reader-toolbar">
+            <form
+              className="staff-reader-search"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleQuickFindReader();
+              }}
+            >
+              <SearchInput
+                value={readerQuery}
+                onChange={(event) => setReaderQuery(event.target.value)}
+                placeholder="Nhập hoặc quét mã bạn đọc, họ tên, email..."
+              />
+              <Button type="submit" icon="search" loading={findingReader}>
+                Tìm bạn đọc
+              </Button>
+            </form>
+            <span>
+              <Icon name="info" size={14} />
+              Quét mã khớp 1 bạn đọc sẽ tự chọn; nếu có nhiều kết quả sẽ mở cửa sổ chọn nhanh.
+            </span>
+          </section>
 
-      {currentReader && (
-        <ReaderInformationCard
-          reader={currentReader}
-          activeLoansCount={loadingActiveLoans ? null : activeLoans.length}
-          onChangeReader={() => {
-            setReaderPickerInitialQuery("");
-            setReaderPickerOpen(true);
-          }}
-          onClearReader={handleClearReader}
-        />
+          {currentReader && (
+            <ReaderInformationCard
+              reader={currentReader}
+              activeLoansCount={loadingActiveLoans ? null : activeLoans.length}
+              onChangeReader={() => {
+                setReaderPickerInitialQuery("");
+                setReaderPickerOpen(true);
+              }}
+              onClearReader={handleClearReader}
+            />
+          )}
+        </>
       )}
 
       <div className="circulation-content">
@@ -1353,6 +1611,7 @@ export default function CirculationScreen() {
           <LoanTransaction
             items={loanItems}
             readerCode={currentReader?.userCode}
+            activeLoanDocumentIds={activeLoanDocumentIds}
             addingBarcode={addingLoanBarcode}
             scanError={loanScanError}
             onClearScanError={() => setLoanScanError(null)}
@@ -1382,10 +1641,6 @@ export default function CirculationScreen() {
             onReloadActiveLoans={() => {
               if (currentReader) void loadReaderActiveLoans(currentReader.id);
             }}
-            onOpenReaderPicker={() => {
-              setReaderPickerInitialQuery("");
-              setReaderPickerOpen(true);
-            }}
             returnItems={returnItems}
             penaltyTypes={penaltyTypes}
             addingReturnBarcode={addingReturnBarcode}
@@ -1395,11 +1650,16 @@ export default function CirculationScreen() {
             onToggleLoanSelection={handleToggleLoanSelection}
             onToggleSelectAllLoans={handleToggleSelectAllLoans}
             onUpdateReturnItem={handleUpdateReturnItem}
+            onAddFault={handleAddFault}
+            onUpdateFault={handleUpdateFault}
+            onRemoveFault={handleRemoveFault}
             onRemoveReturnItem={(barcode) =>
               setReturnItems((prev) => prev.filter((item) => item.barcode !== barcode))
             }
             onClearReturnItems={() => setReturnItems([])}
-            onConfirm={() => setConfirmation("return")}
+            onConfirm={() => {
+              if (validateReturnItemsBeforeConfirm()) setConfirmation("return");
+            }}
             payImmediately={payImmediately}
             onPayImmediatelyChange={setPayImmediately}
             recentFines={recentFines}
@@ -1410,33 +1670,33 @@ export default function CirculationScreen() {
 
         {activeTab === "Gia hạn" && (
           <div className="transaction-main">
-            <div className="transaction-scan">
-              <div>
-                <p className="eyebrow">GIA HẠN TÀI LIỆU</p>
-                <h2>Gia hạn nhanh theo mã cá biệt</h2>
-                <p>Nhập mã cá biệt hoặc chọn trực tiếp từ danh sách tài liệu đang mượn của bạn đọc bên dưới.</p>
+            {!currentReader ? (
+              <div className="transaction-scan">
+                <div>
+                  <p className="eyebrow">GIA HẠN TÀI LIỆU</p>
+                  <h2>Gia hạn nhanh theo mã cá biệt</h2>
+                  <p>Chọn bạn đọc ở phía trên để xem danh sách sách đang mượn, hoặc nhập trực tiếp mã cá biệt cần gia hạn.</p>
+                </div>
+                <form
+                  className="scan-input"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (!renewBarcode.trim()) return;
+                    setRenewTargetTitle(null);
+                    setConfirmation("renew");
+                  }}
+                >
+                  <Icon name="sparkle" />
+                  <input
+                    value={renewBarcode}
+                    onChange={(event) => setRenewBarcode(event.target.value)}
+                    placeholder="Nhập hoặc quét mã cá biệt cần gia hạn..."
+                    aria-label="Mã vạch tài liệu gia hạn"
+                  />
+                  <Button type="submit" disabled={!renewBarcode.trim()}>Gia hạn</Button>
+                </form>
               </div>
-              <form
-                className="scan-input"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (!renewBarcode.trim()) return;
-                  setRenewTargetTitle(null);
-                  setConfirmation("renew");
-                }}
-              >
-                <Icon name="sparkle" />
-                <input
-                  value={renewBarcode}
-                  onChange={(event) => setRenewBarcode(event.target.value)}
-                  placeholder="Nhập hoặc quét mã cá biệt cần gia hạn..."
-                  aria-label="Mã vạch tài liệu gia hạn"
-                />
-                <Button type="submit" disabled={!renewBarcode.trim()}>Gia hạn</Button>
-              </form>
-            </div>
-
-            {currentReader && (
+            ) : (
               <section className="transaction-table-panel">
                 <div className="transaction-panel-heading">
                   <div>
@@ -1515,6 +1775,10 @@ export default function CirculationScreen() {
             )}
           </div>
         )}
+
+        {isRecordsTab && (
+          <CirculationRecordsPanel refreshToken={recordsRefreshToken} />
+        )}
       </div>
 
       <ReaderPickerModal
@@ -1529,6 +1793,8 @@ export default function CirculationScreen() {
         open={bookPickerOpen}
         readerCode={currentReader?.userCode}
         addedBarcodes={loanItems.map((item) => item.barcode)}
+        addedDocumentIds={loanItems.map((item) => item.copy.documentId)}
+        borrowedDocumentIds={activeLoans.map((loan) => loan.documentId)}
         onClose={() => setBookPickerOpen(false)}
         onPickCopy={handlePickCopyFromModal}
       />
@@ -1565,7 +1831,7 @@ export default function CirculationScreen() {
             </strong>
             <p>
               {confirmation === "return"
-                ? `Các khoản phạt quá hạn, hư hỏng/mất và phạt bổ sung sẽ được ghi nhận vào hệ thống${payImmediately ? " và tự động đánh dấu đã thu tại quầy." : "."}`
+                ? `Các khoản phạt quá hạn, lỗi vi phạm và phạt thêm sẽ được ghi nhận vào hệ thống${payImmediately ? " và tự động đánh dấu đã thu tại quầy." : "."}`
                 : "Kiểm tra mã cá biệt và thông tin bạn đọc trước khi xác nhận."}
             </p>
           </div>

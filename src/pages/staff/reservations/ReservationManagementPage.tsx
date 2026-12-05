@@ -58,8 +58,10 @@ export default function ReservationManagementPage() {
     return list.filter((group) => view === "all" || (view === "ready" ? group.holds.some(isReady) : !group.holds.some(isReady)));
   }, [holds, view]);
 
-  const readyCount = holds.filter(isReady).length;
-  const expiringSoon = holds.filter((hold) => isReady(hold) && hold.pickupDeadline && new Date(hold.pickupDeadline).getTime() - Date.now() < 24 * 3600 * 1000).length;
+  const visibleHolds = useMemo(() => groups.flatMap((group) => group.holds), [groups]);
+  const waitingCount = visibleHolds.filter((hold) => !isReady(hold)).length;
+  const readyCount = visibleHolds.filter(isReady).length;
+  const expiringSoon = visibleHolds.filter((hold) => isReady(hold) && hold.pickupDeadline && new Date(hold.pickupDeadline).getTime() - Date.now() < 24 * 3600 * 1000).length;
 
   const execute = async () => {
     if (!action || working) return;
@@ -99,7 +101,7 @@ export default function ReservationManagementPage() {
       </div>
 
       <div className="reservation-queue-toolbar">
-        <div><h2>Hàng đợi theo tài liệu</h2><p>{loadState === "ready" ? `${groups.length} tài liệu · ${holds.length} lượt đang chờ · ${readyCount} lượt đang giữ sách${expiringSoon ? ` · ${expiringSoon} sắp hết hạn nhận` : ""}` : "Đang tải…"}</p></div>
+        <div><h2>Hàng đợi theo tài liệu</h2><p>{loadState === "ready" ? `${groups.length} tài liệu · ${waitingCount} lượt đang chờ · ${readyCount} lượt đang giữ sách${expiringSoon ? ` · ${expiringSoon} sắp hết hạn nhận` : ""}` : "Đang tải…"}</p></div>
         <label><span>Hiển thị</span><CustomSelect value={view} onChange={(event) => setView(event.target.value as View)}><option value="all">Tất cả hàng đợi</option><option value="ready">Có bản đang giữ</option><option value="waiting">Chưa có bản</option></CustomSelect></label>
       </div>
 
@@ -111,15 +113,37 @@ export default function ReservationManagementPage() {
         ) : groups.length === 0 ? (
           <EmptyState surface="card" icon="bookmark" title={keyword || view !== "all" ? "Không có hàng đợi phù hợp" : "Chưa có hàng đợi đặt trước nào"} description="Các yêu cầu đặt trước tài liệu từ bạn đọc sẽ hiển thị tại đây." />
         ) : groups.map((group, groupIndex) => {
-          const holding = group.holds.find(isReady);
+          const holdingList = group.holds.filter(isReady);
+          const holding = holdingList[0];
+          const holdingCount = holdingList.length;
           const waiting = group.holds.filter((hold) => !isReady(hold)).length;
           return (
             <section className="reservation-group-card" key={group.documentId}>
               <header>
-                <div className="reservation-book-cover"><BookCover book={{ id: groupIndex, documentId: group.documentId, title: group.title, author: "", year: String(group.year ?? ""), type: formatDocTypeLabel(group.docType ?? undefined), rating: 0, available: Boolean(holding), code: formatDocTypeLabel(group.docType ?? undefined), cover: pickCoverByIndex(groupIndex) }} /></div>
-                <div className="reservation-book-info"><div><Badge tone={holding ? "success" : "neutral"}>{holding ? "ĐANG GIỮ 1 BẢN" : "CHƯA CÓ BẢN"}</Badge><span>{formatDocTypeLabel(group.docType ?? undefined)}{group.year ? ` · ${group.year}` : ""}</span></div><h2>{group.title}</h2><p><button type="button" className="link-button" onClick={() => navigate(`/reader/book-detail?id=${encodeURIComponent(group.documentId)}`)}>Xem chi tiết tài liệu</button></p></div>
+                <div className="reservation-book-cover"><BookCover book={{ id: groupIndex, documentId: group.documentId, title: group.title, author: "", year: String(group.year ?? ""), type: formatDocTypeLabel(group.docType ?? undefined), rating: 0, available: holdingCount > 0, code: formatDocTypeLabel(group.docType ?? undefined), cover: pickCoverByIndex(groupIndex) }} /></div>
+                <div className="reservation-book-info"><div><Badge tone={holdingCount > 0 ? "success" : "neutral"}>{holdingCount > 0 ? `ĐANG GIỮ ${holdingCount} BẢN` : "CHƯA CÓ BẢN"}</Badge><span>{formatDocTypeLabel(group.docType ?? undefined)}{group.year ? ` · ${group.year}` : ""}</span></div><h2>{group.title}</h2><p><button type="button" className="link-button" onClick={() => navigate(`/reader/book-detail?id=${encodeURIComponent(group.documentId)}`)}>Xem chi tiết tài liệu</button></p></div>
                 <div className={`reservation-copy-status ${holding ? "available" : ""}`}><Icon name="library" /><span><small>Tình trạng bản</small><strong>{holding ? `${holding.barcode ?? "—"}${holding.shelfLocation ? ` · ${holding.shelfLocation}` : ""}` : "Chờ bạn đọc trả sách"}</strong></span></div>
-                <div className="queue-total"><small>Đang chờ</small><strong>{String(waiting).padStart(2, "0")}</strong><span>người</span></div>
+                <div className="queue-total">
+                  {waiting === 0 && holdingCount > 0 ? (
+                    <>
+                      <small>Đang giữ</small>
+                      <strong>{String(holdingCount).padStart(2, "0")}</strong>
+                      <span>người</span>
+                    </>
+                  ) : holdingCount > 0 ? (
+                    <>
+                      <small>Trong hàng đợi</small>
+                      <strong>{String(group.holds.length).padStart(2, "0")}</strong>
+                      <span>{`${waiting} chờ · ${holdingCount} giữ`}</span>
+                    </>
+                  ) : (
+                    <>
+                      <small>Đang chờ</small>
+                      <strong>{String(waiting).padStart(2, "0")}</strong>
+                      <span>người</span>
+                    </>
+                  )}
+                </div>
               </header>
               <ol className="reservation-queue">
                 {group.holds.map((hold, index) => {

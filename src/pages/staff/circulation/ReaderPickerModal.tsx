@@ -21,6 +21,7 @@ export default function ReaderPickerModal({
   open,
   initialQuery = "",
   selectedReaderId,
+  statusFilter = "ACTIVE",
   title = "Chọn bạn đọc tại quầy",
   resultHint = "Nhấn chọn để mở hồ sơ tại quầy.",
   onClose,
@@ -29,6 +30,7 @@ export default function ReaderPickerModal({
   open: boolean;
   initialQuery?: string;
   selectedReaderId?: string;
+  statusFilter?: string;
   title?: string;
   resultHint?: string;
   onClose: () => void;
@@ -46,9 +48,10 @@ export default function ReaderPickerModal({
     setDraftQuery(normalized);
     setQuery(normalized);
     setPage(0);
+    setRevision((v) => v + 1);
   }, [open, initialQuery]);
 
-  const requestKey = open ? `${query}:${page}:${revision}` : "";
+  const requestKey = open ? `${query}:${page}:${statusFilter}:${revision}` : "";
   const result = load?.key === requestKey ? load.result : undefined;
   const loadError = load?.key === requestKey ? load.error : undefined;
 
@@ -58,6 +61,7 @@ export default function ReaderPickerModal({
     userService
       .searchAdminUsers({
         role: "READER",
+        status: statusFilter || undefined,
         keyword: query || undefined,
         page,
         size: 8,
@@ -74,7 +78,7 @@ export default function ReaderPickerModal({
         }
       });
     return () => { active = false; };
-  }, [open, page, query, requestKey]);
+  }, [open, page, query, requestKey, statusFilter]);
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -204,10 +208,6 @@ export default function ReaderPickerModal({
             )}
           </>
         )}
-
-        <div className="modal-actions">
-          <Button variant="ghost" onClick={onClose}>Đóng</Button>
-        </div>
       </div>
     </Modal>
   );

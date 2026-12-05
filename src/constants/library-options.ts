@@ -17,7 +17,7 @@ export const reviewLabels = ["Rất không hài lòng", "Không hài lòng", "B�
 
 export const libraryTabs = ["Đang mượn", "Lịch sử mượn", "Đặt trước", "Muốn đọc", "Đang đọc", "Đã đọc"];
 
-export const circulationTabs = ["Cho mượn", "Nhận trả", "Gia hạn"];
+export const circulationTabs = ["Cho mượn", "Nhận trả", "Gia hạn", "Tra cứu mượn trả"];
 
 export const trainingPrograms = [
   "Công nghệ thông tin",

@@ -367,15 +367,51 @@ function DocumentDetail({ requestedDocId }: { requestedDocId: string }) {
               {displayedCopies.length > 0 ? (
                 <div className="detail-table-wrap">
                   <table className="detail-table">
-                    <thead><tr><th>Mã vạch</th><th>Mã xếp giá</th><th>Vị trí kệ</th><th>Tình trạng vật lý</th><th>Trạng thái lưu thông</th></tr></thead>
+                    <thead>
+                      <tr>
+                        <th>Mã vạch</th>
+                        <th>Mã xếp giá</th>
+                        <th>Vị trí kệ</th>
+                        <th>Tình trạng vật lý</th>
+                        <th>Trạng thái lưu thông</th>
+                        {isStaff && <th>Người mượn / Giữ chỗ</th>}
+                      </tr>
+                    </thead>
                     <tbody>{displayedCopies.map((copy) => {
                       const status = copyStatuses[copy.status ?? ""] ?? { label: copy.status || "—", tone: "neutral" as const };
+                      const isOverdue = Boolean(copy.currentDueDate && new Date(copy.currentDueDate).getTime() < Date.now());
                       return <tr key={copy.id}>
                         <td><strong>{copy.barcode}</strong></td>
                         <td>{copy.callNumber || "—"}</td>
                         <td>{copy.shelfLocation || "—"}</td>
                         <td>{copy.condition ? <Status tone={physicalConditionTone(copy.condition)}>{copy.condition}</Status> : "—"}</td>
                         <td><Badge tone={status.tone}>{status.label}</Badge></td>
+                        {isStaff && (
+                          <td>
+                            {copy.currentBorrowerName ? (
+                              <div className="copy-borrower-cell">
+                                <strong>{copy.currentBorrowerName}</strong>
+                                <small>
+                                  <code>{copy.currentBorrowerCode || "—"}</code>
+                                  {copy.currentBorrowDate ? ` · Mượn ${formatDateVi(copy.currentBorrowDate)}` : ""}
+                                  {copy.currentDueDate ? (
+                                    <span className={isOverdue ? "overdue-date" : undefined}>
+                                      {` · Hạn ${formatDateVi(copy.currentDueDate)}`}
+                                    </span>
+                                  ) : ""}
+                                </small>
+                              </div>
+                            ) : copy.reservedForName ? (
+                              <div className="copy-borrower-cell">
+                                <strong>{copy.reservedForName}</strong>
+                                <small>
+                                  <code>{copy.reservedForCode || "—"}</code>
+                                  {copy.reservationDeadline ? ` · Giữ đến ${formatDateVi(copy.reservationDeadline)}` : " · Đang giữ sách"}
+                                </small>
+                              </div>
+                            ) : "—"}
+                          </td>
+                        )}
                       </tr>;
                     })}</tbody>
                   </table>

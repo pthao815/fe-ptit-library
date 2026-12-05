@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Badge, Button, EmptyState, Icon, LoadingState, Modal, Pagination, SearchInput, Status } from "../../../design-system";
 import { catalogService } from "../../../services/catalog.service";
 import { circulationService } from "../../../services/circulation.service";
@@ -18,12 +18,16 @@ export default function BookCopyPickerModal({
   open,
   readerCode,
   addedBarcodes,
+  addedDocumentIds = [],
+  borrowedDocumentIds = [],
   onClose,
   onPickCopy,
 }: {
   open: boolean;
   readerCode?: string;
   addedBarcodes: string[];
+  addedDocumentIds?: string[];
+  borrowedDocumentIds?: string[];
   onClose: () => void;
   onPickCopy: (copy: CopyLookupDto) => void;
 }) {
@@ -36,10 +40,16 @@ export default function BookCopyPickerModal({
   const [copiesByDoc, setCopiesByDoc] = useState<Record<string, { status: "loading" | "ready" | "error"; items?: PhysicalCopyDto[]; error?: string }>>({});
   const [pickingBarcode, setPickingBarcode] = useState<string | null>(null);
   const [pickFeedback, setPickFeedback] = useState<{ tone: "error" | "success"; text: string } | null>(null);
+  const copyReqSeq = useRef(0);
 
+  // Luôn tải lại dữ liệu kho sách và xóa cache bản giấy cũ mỗi khi mở cửa sổ
   useEffect(() => {
     if (!open) return;
+    copyReqSeq.current++;
     setPickFeedback(null);
+    setExpandedDocId(null);
+    setCopiesByDoc({});
+    setRevision((v) => v + 1);
   }, [open]);
 
   const requestKey = open ? `${query}:${page}:${revision}` : "";
@@ -74,6 +84,7 @@ export default function BookCopyPickerModal({
     const next = draftQuery.trim();
     setPage(0);
     setExpandedDocId(null);
+    setCopiesByDoc({});
     if (next === query) setRevision((v) => v + 1);
     else setQuery(next);
   };
@@ -85,12 +96,14 @@ export default function BookCopyPickerModal({
     }
     setExpandedDocId(documentId);
     setPickFeedback(null);
-    if (copiesByDoc[documentId]?.status === "ready") return;
+    const seq = ++copyReqSeq.current;
     setCopiesByDoc((prev) => ({ ...prev, [documentId]: { status: "loading" } }));
     try {
       const copies = await catalogService.getPhysicalCopies(documentId);
+      if (seq !== copyReqSeq.current) return;
       setCopiesByDoc((prev) => ({ ...prev, [documentId]: { status: "ready", items: copies } }));
     } catch (error) {
+      if (seq !== copyReqSeq.current) return;
       setCopiesByDoc((prev) => ({
         ...prev,
         [documentId]: {
@@ -108,6 +121,49 @@ export default function BookCopyPickerModal({
     setPickFeedback(null);
     try {
       const copy = await circulationService.lookupCopy(barcode);
+
+      // Đồng bộ lại trạng thái bản sách mới nhất vào danh sách đang mở
+      setCopiesByDoc((prev) => {
+        const current = prev[copy.documentId];
+        if (!current?.items) return prev;
+        return {
+          ...prev,
+          [copy.documentId]: {
+            ...current,
+            items: current.items.map((item) =>
+              item.barcode.toLowerCase() === copy.barcode.toLowerCase()
+                ? {
+                    ...item,
+                    status: copy.status,
+                    currentBorrowerCode: copy.activeLoan?.userCode,
+                    currentBorrowerName: copy.activeLoan?.fullName,
+                    currentDueDate: copy.activeLoan?.dueDate,
+                    reservedForCode: copy.reservedFor?.userCode,
+                    reservedForName: copy.reservedFor?.fullName,
+                    reservationDeadline: copy.reservedFor?.pickupDeadline ?? undefined,
+                  }
+                : item,
+            ),
+          },
+        };
+      });
+
+      if (borrowedDocumentIds.some((id) => id.toLowerCase() === copy.documentId.toLowerCase())) {
+        setPickFeedback({
+          tone: "error",
+          text: `Bạn đọc hiện đang mượn một bản của đầu sách "${copy.documentTitle}". Không thể mượn thêm bản trùng.`,
+        });
+        return;
+      }
+
+      if (addedDocumentIds.some((id) => id.toLowerCase() === copy.documentId.toLowerCase())) {
+        setPickFeedback({
+          tone: "error",
+          text: `Đầu sách "${copy.documentTitle}" đã có 1 bản trong danh sách cho mượn. Mỗi bạn đọc chỉ được mượn 1 bản cho mỗi đầu sách.`,
+        });
+        return;
+      }
+
       const isAvailable = copy.status === "AVAILABLE";
       const isReservedForCurrentReader =
         copy.status === "RESERVED" && Boolean(readerCode) && copy.reservedFor?.userCode === readerCode;
@@ -161,6 +217,7 @@ export default function BookCopyPickerModal({
                 setQuery("");
                 setPage(0);
                 setExpandedDocId(null);
+                setCopiesByDoc({});
               }}
             >
               Xóa lọc
@@ -202,6 +259,12 @@ export default function BookCopyPickerModal({
                 const isExpanded = expandedDocId === doc.id;
                 const copiesState = copiesByDoc[doc.id];
                 const authorText = doc.authors?.length ? doc.authors.join(", ") : "Chưa rõ tác giả";
+                const readerAlreadyBorrowingDoc = borrowedDocumentIds.some(
+                  (id) => id.toLowerCase() === doc.id.toLowerCase(),
+                );
+                const docAlreadyInCart = addedDocumentIds.some(
+                  (id) => id.toLowerCase() === doc.id.toLowerCase(),
+                );
                 return (
                   <article key={doc.id} className={`picker-doc-card ${isExpanded ? "expanded" : ""}`}>
                     <button
@@ -219,9 +282,13 @@ export default function BookCopyPickerModal({
                           {doc.docType ? ` · ${formatDocTypeLabel(doc.docType)}` : ""}
                         </small>
                       </div>
-                      <Badge tone={doc.availablePhysicalCopies > 0 ? "success" : "neutral"}>
-                        Còn {doc.availablePhysicalCopies}/{doc.totalPhysicalCopies} bản
-                      </Badge>
+                      {readerAlreadyBorrowingDoc ? (
+                        <Badge tone="warning">Bạn đọc đang mượn</Badge>
+                      ) : (
+                        <Badge tone={doc.availablePhysicalCopies > 0 ? "success" : "neutral"}>
+                          Còn {doc.availablePhysicalCopies}/{doc.totalPhysicalCopies} bản
+                        </Badge>
+                      )}
                       <Icon name={isExpanded ? "chevron-down" : "chevron-right"} size={16} />
                     </button>
 
@@ -239,6 +306,7 @@ export default function BookCopyPickerModal({
                               const alreadyAdded = addedBarcodes.some(
                                 (code) => code.toLowerCase() === copy.barcode.toLowerCase(),
                               );
+                              const siblingAlreadyAdded = !alreadyAdded && docAlreadyInCart;
                               const canTryPick = copy.status === "AVAILABLE" || copy.status === "RESERVED";
                               const tone =
                                 copy.status === "AVAILABLE"
@@ -246,6 +314,18 @@ export default function BookCopyPickerModal({
                                   : copy.status === "RESERVED"
                                     ? "warning"
                                     : "error";
+                              const holderHint = copy.currentBorrowerName
+                                ? `Đang mượn: ${copy.currentBorrowerName} (${copy.currentBorrowerCode ?? "—"})`
+                                : copy.reservedForName
+                                  ? `Giữ đặt trước: ${copy.reservedForName} (${copy.reservedForCode ?? "—"})`
+                                  : null;
+                              const buttonLabel = alreadyAdded
+                                ? "Đã thêm"
+                                : readerAlreadyBorrowingDoc
+                                  ? "Đang mượn"
+                                  : siblingAlreadyAdded
+                                    ? "Đã chọn bản khác"
+                                    : "Thêm vào phiếu";
                               return (
                                 <div key={copy.id} className="picker-copy-row">
                                   <div>
@@ -253,6 +333,7 @@ export default function BookCopyPickerModal({
                                     <small>
                                       {[copy.shelfLocation, copy.callNumber].filter(Boolean).join(" · ") || "Chưa cập nhật vị trí"}
                                     </small>
+                                    {holderHint && <small className="picker-copy-holder">{holderHint}</small>}
                                   </div>
                                   <Status tone={tone}>
                                     {COPY_STATUS_LABEL[copy.status ?? ""] ?? copy.status ?? "—"}
@@ -260,11 +341,17 @@ export default function BookCopyPickerModal({
                                   <Button
                                     size="sm"
                                     variant={alreadyAdded ? "secondary" : "primary"}
-                                    disabled={alreadyAdded || !canTryPick || (pickingBarcode !== null && pickingBarcode !== copy.barcode)}
+                                    disabled={
+                                      alreadyAdded ||
+                                      siblingAlreadyAdded ||
+                                      readerAlreadyBorrowingDoc ||
+                                      !canTryPick ||
+                                      (pickingBarcode !== null && pickingBarcode !== copy.barcode)
+                                    }
                                     loading={pickingBarcode === copy.barcode}
                                     onClick={() => void handleSelectPhysicalCopy(copy.barcode)}
                                   >
-                                    {alreadyAdded ? "Đã thêm" : "Thêm vào phiếu"}
+                                    {buttonLabel}
                                   </Button>
                                 </div>
                               );
