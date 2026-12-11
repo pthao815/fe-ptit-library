@@ -17,6 +17,7 @@ type CopyDraft = {
   shelfLocation: string;
   status: string;
   condition: string;
+  isBorrowable: boolean;
   accessionDate?: string;
   currentBorrowerName?: string;
   currentBorrowerCode?: string;
@@ -56,7 +57,8 @@ function toDraft(copy: PhysicalCopyDto, key: number): CopyDraft {
   return {
     key, id: copy.id, barcode: copy.barcode, callNumber: copy.callNumber ?? "",
     shelfLocation: copy.shelfLocation ?? "", status: copy.status ?? "",
-    condition: copy.condition ?? "", accessionDate: copy.accessionDate,
+    condition: copy.condition ?? "", isBorrowable: copy.isBorrowable !== false,
+    accessionDate: copy.accessionDate,
     currentBorrowerName: copy.currentBorrowerName,
     currentBorrowerCode: copy.currentBorrowerCode,
     currentDueDate: copy.currentDueDate,
@@ -181,6 +183,11 @@ function RecordEditor({ edit, id }: { edit: boolean; id?: string }) {
     setMessage("");
   }
 
+  function updateCopyBorrowable(key: number, isBorrowable: boolean) {
+    setCopies((rows) => rows.map((row) => row.key === key ? { ...row, isBorrowable } : row));
+    setMessage("");
+  }
+
   async function choosePdf(file?: File) {
     setPdfError("");
     if (!file) return;
@@ -239,7 +246,8 @@ function RecordEditor({ edit, id }: { edit: boolean; id?: string }) {
         creating = !copy.id;
         const copyPayload = {
           documentId: target, barcode: copy.barcode.trim(), callNumber: text(copy.callNumber),
-          shelfLocation: text(copy.shelfLocation), status: copy.status || undefined, condition: copy.condition || undefined,
+          shelfLocation: text(copy.shelfLocation), status: copy.status || undefined,
+          condition: copy.condition || undefined, isBorrowable: copy.isBorrowable,
         };
         const saved = copy.id
           ? await catalogService.updatePhysicalCopy(copy.id, copyPayload)
@@ -381,7 +389,7 @@ function RecordEditor({ edit, id }: { edit: boolean; id?: string }) {
               <span>03</span><div><h2>Bản giấy</h2><p>Quản lý các bản in vật lý thuộc biểu ghi.</p></div>
               <Button type="button" variant="secondary" size="sm" icon="plus" onClick={() => {
                 const key = ++nextKey.current;
-                setCopies((rows) => [...rows, { key, barcode: "", callNumber: record.classificationNumber, shelfLocation: "", status: "AVAILABLE", condition: "Tốt" }]);
+                setCopies((rows) => [...rows, { key, barcode: "", callNumber: record.classificationNumber, shelfLocation: "", status: "AVAILABLE", condition: "Tốt", isBorrowable: true }]);
               }}>Thêm bản giấy</Button>
             </header>
             {copies.length === 0 ? (
@@ -393,17 +401,31 @@ function RecordEditor({ edit, id }: { edit: boolean; id?: string }) {
               />
             ) : (
               <div className="copy-editor-wrap"><table className="copy-editor">
-                <colgroup><col style={{ width: "25%" }} /><col style={{ width: "13%" }} /><col style={{ width: "13%" }} /><col style={{ width: "17%" }} /><col style={{ width: "15%" }} /><col style={{ width: "11%" }} /><col style={{ width: 52 }} /></colgroup>
-                <thead><tr><th>Mã vạch *</th><th>Mã xếp giá</th><th>Vị trí kệ</th><th>Tình trạng</th><th>Lưu thông</th><th>Nhập kho</th><th aria-label="Thao tác" /></tr></thead>
-                <tbody>{copies.map((copy) => <tr key={copy.key}>
+                <colgroup><col style={{ width: "21%" }} /><col style={{ width: "11%" }} /><col style={{ width: "11%" }} /><col style={{ width: "14%" }} /><col style={{ width: "13%" }} /><col style={{ width: "14%" }} /><col style={{ width: "10%" }} /><col style={{ width: 48 }} /></colgroup>
+                <thead><tr><th>Mã vạch *</th><th>Mã xếp giá</th><th>Vị trí kệ</th><th>Loại sách</th><th>Tình trạng</th><th>Lưu thông</th><th>Nhập kho</th><th aria-label="Thao tác" /></tr></thead>
+                <tbody>{copies.map((copy) => {
+                  const isLockedInCirculation = circulationLocked.has(savedCopies.current.get(copy.key)?.status ?? "");
+                  return <tr key={copy.key}>
                   <td><input aria-label="Mã vạch" value={copy.barcode} onChange={(event) => updateCopy(copy.key, "barcode", event.target.value)} placeholder="PTIT-YY-XXXXX" /></td>
                   <td><input aria-label="Mã xếp giá" value={copy.callNumber} onChange={(event) => updateCopy(copy.key, "callNumber", event.target.value)} /></td>
                   <td><input aria-label="Vị trí kệ" value={copy.shelfLocation} onChange={(event) => updateCopy(copy.key, "shelfLocation", event.target.value)} placeholder="A2-03" /></td>
+                  <td>
+                    <CustomSelect
+                      aria-label="Loại sách (phòng mượn hoặc phòng đọc)"
+                      value={copy.isBorrowable ? "true" : "false"}
+                      disabled={isLockedInCirculation}
+                      title={isLockedInCirculation ? "Không thể đổi loại sách khi đang được mượn hoặc đang giữ" : "Chọn Phòng mượn (được mượn về) hoặc Phòng đọc (chỉ đọc tại chỗ)"}
+                      onChange={(event) => updateCopyBorrowable(copy.key, event.target.value === "true")}
+                    >
+                      <option value="true">Sách mượn</option>
+                      <option value="false">Sách đọc</option>
+                    </CustomSelect>
+                  </td>
                   <td><CustomSelect aria-label="Tình trạng vật lý" value={copy.condition} onChange={(event) => updateCopy(copy.key, "condition", event.target.value)}>
                     <option value="">Chưa đánh giá</option>
                     {[...new Set([...conditions, copy.condition].filter(Boolean))].map((value) => <option key={value} value={value}>{value}</option>)}
                   </CustomSelect></td>
-                  <td>{circulationLocked.has(savedCopies.current.get(copy.key)?.status ?? "")
+                  <td>{isLockedInCirculation
                     ? <div className="copy-status-locked-cell">
                         <CustomSelect aria-label="Trạng thái lưu thông" value={copy.status} disabled title="Trạng thái này do nghiệp vụ mượn trả quản lý">
                           <option value={copy.status}>{copyStatuses[copy.status] ?? copy.status}</option>
@@ -425,10 +447,11 @@ function RecordEditor({ edit, id }: { edit: boolean; id?: string }) {
                   <td>{formatDate(copy.accessionDate)}</td>
                   <td>{copy.id
                     ? <IconButton label={`Xóa bản giấy ${copy.barcode}`} icon="close" type="button"
-                        disabled={circulationLocked.has(savedCopies.current.get(copy.key)?.status ?? "")}
+                        disabled={isLockedInCirculation}
                         onClick={() => { setRemoveError(""); setRemoving(savedCopies.current.get(copy.key) ?? copy); }} />
                     : <IconButton label="Bỏ dòng mới" icon="close" type="button" onClick={() => setCopies((rows) => rows.filter((row) => row.key !== copy.key))} />}</td>
-                </tr>)}</tbody>
+                </tr>;
+                })}</tbody>
               </table></div>
             )}
           </section>
@@ -471,7 +494,7 @@ function RecordEditor({ edit, id }: { edit: boolean; id?: string }) {
             <Status tone={documentId.current ? "success" : "warning"}>{documentId.current ? "Đã lưu" : "Chưa lưu"}</Status>
             <dl>
               <div><dt>Mã biểu ghi</dt><dd>{documentId.current ? documentId.current.slice(0, 8).toUpperCase() : "Tạo sau khi lưu"}</dd></div>
-              <div><dt>Số bản giấy</dt><dd>{copies.length}</dd></div>
+              <div><dt>Số bản giấy</dt><dd>{copies.length ? `${copies.length} (${copies.filter((c) => c.isBorrowable).length} mượn · ${copies.filter((c) => !c.isBorrowable).length} đọc)` : 0}</dd></div>
               <div><dt>Tài liệu số</dt><dd>{processing ? processing.label : pdf ? "Chờ lưu" : "Chưa có"}</dd></div>
             </dl>
           </div>

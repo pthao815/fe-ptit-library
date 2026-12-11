@@ -148,6 +148,14 @@ export default function BookCopyPickerModal({
         };
       });
 
+      if (copy.isBorrowable === false) {
+        setPickFeedback({
+          tone: "error",
+          text: `Bản sách ${copy.barcode} (${copy.documentTitle}) thuộc phòng đọc tại chỗ, không được phép mượn về.`,
+        });
+        return;
+      }
+
       if (borrowedDocumentIds.some((id) => id.toLowerCase() === copy.documentId.toLowerCase())) {
         setPickFeedback({
           tone: "error",
@@ -284,9 +292,11 @@ export default function BookCopyPickerModal({
                       </div>
                       {readerAlreadyBorrowingDoc ? (
                         <Badge tone="warning">Bạn đọc đang mượn</Badge>
+                      ) : (doc.totalBorrowableCopies ?? doc.totalPhysicalCopies) === 0 && (doc.readingRoomCopies ?? 0) > 0 ? (
+                        <Badge tone="info">Chỉ đọc tại chỗ</Badge>
                       ) : (
-                        <Badge tone={doc.availablePhysicalCopies > 0 ? "success" : "neutral"}>
-                          Còn {doc.availablePhysicalCopies}/{doc.totalPhysicalCopies} bản
+                        <Badge tone={(doc.availableBorrowableCopies ?? doc.availablePhysicalCopies) > 0 ? "success" : "neutral"}>
+                          Còn {doc.availableBorrowableCopies ?? doc.availablePhysicalCopies}/{doc.totalBorrowableCopies ?? doc.totalPhysicalCopies} bản mượn
                         </Badge>
                       )}
                       <Icon name={isExpanded ? "chevron-down" : "chevron-right"} size={16} />
@@ -307,9 +317,11 @@ export default function BookCopyPickerModal({
                                 (code) => code.toLowerCase() === copy.barcode.toLowerCase(),
                               );
                               const siblingAlreadyAdded = !alreadyAdded && docAlreadyInCart;
-                              const canTryPick = copy.status === "AVAILABLE" || copy.status === "RESERVED";
-                              const tone =
-                                copy.status === "AVAILABLE"
+                              const isReadingRoom = copy.isBorrowable === false;
+                              const canTryPick = !isReadingRoom && (copy.status === "AVAILABLE" || copy.status === "RESERVED");
+                              const tone = isReadingRoom
+                                ? "neutral"
+                                : copy.status === "AVAILABLE"
                                   ? "success"
                                   : copy.status === "RESERVED"
                                     ? "warning"
@@ -319,24 +331,31 @@ export default function BookCopyPickerModal({
                                 : copy.reservedForName
                                   ? `Giữ đặt trước: ${copy.reservedForName} (${copy.reservedForCode ?? "—"})`
                                   : null;
-                              const buttonLabel = alreadyAdded
-                                ? "Đã thêm"
-                                : readerAlreadyBorrowingDoc
-                                  ? "Đang mượn"
-                                  : siblingAlreadyAdded
-                                    ? "Đã chọn bản khác"
-                                    : "Thêm vào phiếu";
+                              const buttonLabel = isReadingRoom
+                                ? "Chỉ đọc tại chỗ"
+                                : alreadyAdded
+                                  ? "Đã thêm"
+                                  : readerAlreadyBorrowingDoc
+                                    ? "Đang mượn"
+                                    : siblingAlreadyAdded
+                                      ? "Đã chọn bản khác"
+                                      : "Thêm vào phiếu";
                               return (
                                 <div key={copy.id} className="picker-copy-row">
                                   <div>
-                                    <code>{copy.barcode}</code>
+                                    <code>{copy.barcode}</code>{" "}
+                                    <Badge tone={isReadingRoom ? "info" : "neutral"}>
+                                      {isReadingRoom ? "Sách đọc" : "Sách mượn"}
+                                    </Badge>
                                     <small>
                                       {[copy.shelfLocation, copy.callNumber].filter(Boolean).join(" · ") || "Chưa cập nhật vị trí"}
                                     </small>
                                     {holderHint && <small className="picker-copy-holder">{holderHint}</small>}
                                   </div>
                                   <Status tone={tone}>
-                                    {COPY_STATUS_LABEL[copy.status ?? ""] ?? copy.status ?? "—"}
+                                    {isReadingRoom
+                                      ? "Phòng đọc"
+                                      : COPY_STATUS_LABEL[copy.status ?? ""] ?? copy.status ?? "—"}
                                   </Status>
                                   <Button
                                     size="sm"

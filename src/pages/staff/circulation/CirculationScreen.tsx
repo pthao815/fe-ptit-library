@@ -163,6 +163,9 @@ function loanRowState(
   readerCode: string | undefined,
   activeLoanDocumentIds: Set<string>,
 ): { tone: "success" | "warning" | "error" | "neutral"; label: string; blocking: boolean } {
+  if (row.copy.isBorrowable === false) {
+    return { tone: "error", label: "Sách đọc tại chỗ (không cho mượn về)", blocking: true };
+  }
   if (activeLoanDocumentIds.has(row.copy.documentId.toLowerCase())) {
     return { tone: "error", label: "Bạn đọc đang mượn đầu sách này", blocking: true };
   }
@@ -1124,6 +1127,13 @@ export default function CirculationScreen() {
       const copy = await circulationService.lookupCopy(code);
       if (loanItems.some((item) => item.barcode.toLowerCase() === copy.barcode.toLowerCase())) {
         setLoanScanError(`Mã cá biệt "${copy.barcode}" đã có trong danh sách cho mượn.`);
+        return false;
+      }
+
+      if (copy.isBorrowable === false) {
+        const msg = `Mã ${copy.barcode} (${copy.documentTitle}) thuộc phòng đọc tại chỗ, không được phép mượn về.`;
+        setLoanScanError(msg);
+        setToast({ tone: "error", text: msg });
         return false;
       }
 

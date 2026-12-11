@@ -96,7 +96,7 @@ export default function ReservationManagementPage() {
 
       <div className="queue-policy-note">
         <span><Icon name="info" /></span>
-        <div><strong>Hàng đợi áp dụng nguyên tắc đến trước, phục vụ trước</strong><p>Khi một bản được trả, hệ thống tự giữ sách cho người đứng đầu hàng đợi. Lượt giữ quá hạn nhận sẽ tự hết hạn và chuyển cho người tiếp theo; thủ thư chỉ cần chuyển lượt thủ công khi bạn đọc từ chối nhận.</p></div>
+        <div><strong>Hàng đợi áp dụng nguyên tắc đến trước, phục vụ trước</strong><p>Bạn đọc có thể giữ ngay bản sách mượn đang sẵn trên kệ để đến nhận trực tiếp, hoặc đăng ký vào hàng chờ khi tạm hết sách. Lượt giữ quá hạn nhận sẽ tự hết hạn và chuyển cho người tiếp theo; thủ thư chỉ cần chuyển lượt thủ công khi bạn đọc từ chối nhận.</p></div>
         <Badge tone="info">FIFO</Badge>
       </div>
 

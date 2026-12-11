@@ -125,6 +125,9 @@ export interface DocumentSummaryDto {
   publicationYear?: number;
   totalPhysicalCopies: number;
   availablePhysicalCopies: number;
+  totalBorrowableCopies?: number;
+  availableBorrowableCopies?: number;
+  readingRoomCopies?: number;
   hasDigitalCopy: boolean;
 }
 
@@ -147,6 +150,9 @@ export interface DocumentDetailDto {
   departmentNames?: string[];
   totalPhysicalCopies: number;
   availablePhysicalCopies: number;
+  totalBorrowableCopies?: number;
+  availableBorrowableCopies?: number;
+  readingRoomCopies?: number;
   hasDigitalCopy: boolean;
   physicalCopies?: PhysicalCopyDto[];
   digitalCopyId?: string;
@@ -192,6 +198,7 @@ export interface PhysicalCopyDto {
   shelfLocation?: string;
   status?: string;
   condition?: string;
+  isBorrowable?: boolean;
   accessionDate?: string;
   lastInventoryDate?: string;
   currentBorrowerId?: string;
@@ -211,6 +218,7 @@ export interface PhysicalCopyRequestDto {
   shelfLocation?: string;
   status?: string;
   condition?: string;
+  isBorrowable?: boolean;
 }
 
 export interface AuthorDto {
@@ -443,9 +451,13 @@ export interface HoldResponseDto {
   holdId: number;
   documentId: string;
   documentTitle: string;
-  queuePosition: number;
+  queuePosition?: number | null;
   requestDate: string;
   estimatedAvailableDate?: string;
+  readyDate?: string;
+  pickupDeadline?: string;
+  barcode?: string;
+  shelfLocation?: string;
   status: string;
 }
 
@@ -502,6 +514,7 @@ export interface CopyLookupDto {
   callNumber?: string | null;
   shelfLocation?: string | null;
   status: string;
+  isBorrowable?: boolean;
   documentId: string;
   documentTitle: string;
   authors: string[];

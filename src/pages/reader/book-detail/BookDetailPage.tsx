@@ -127,7 +127,11 @@ function DocumentDetail({ requestedDocId }: { requestedDocId: string }) {
       circulationService.getMyHolds("ACTIVE").then((holds) => {
         const hold = holds.find((item) => item.documentId.toLowerCase() === requestedDocId.toLowerCase());
         if (!active || !hold) return;
-        setHoldStatus(hold.status === "READY_FOR_PICKUP" ? "Sẵn sàng nhận tại quầy" : `Vị trí hàng chờ #${hold.queuePosition ?? "—"}`);
+        setHoldStatus(
+          hold.status === "READY_FOR_PICKUP"
+            ? (hold.pickupDeadline ? `Giữ đến ${formatDateVi(hold.pickupDeadline)}` : "Sẵn sàng nhận tại quầy")
+            : `Vị trí hàng chờ #${hold.queuePosition ?? "—"}`,
+        );
       }).catch(() => {});
     }
     if (getAccessToken()) {
@@ -186,8 +190,12 @@ function DocumentDetail({ requestedDocId }: { requestedDocId: string }) {
 
   const currentBook: Book = mapDocumentDetailToBook(detail);
   const activeDocId = detail.id;
+  const displayedCopies = copies && copies.length > 0 ? copies : (detail.physicalCopies ?? []);
   const totalCopies = detail.totalPhysicalCopies;
-  const availableCopies = detail.availablePhysicalCopies;
+  const totalBorrowableCopies = detail.totalBorrowableCopies
+    ?? (displayedCopies.length > 0 ? displayedCopies.filter((copy) => copy.isBorrowable !== false).length : totalCopies);
+  const availableCopies = detail.availableBorrowableCopies ?? detail.availablePhysicalCopies;
+  const readingRoomCopies = detail.readingRoomCopies ?? Math.max(0, totalCopies - totalBorrowableCopies);
   const isAvailable = availableCopies > 0;
   const average = reviewAverage ?? detail.averageRating ?? 0;
   const ratingAverage = average > 0 ? average.toFixed(1) : "—";
@@ -202,22 +210,25 @@ function DocumentDetail({ requestedDocId }: { requestedDocId: string }) {
     return { star, share: reviews.length ? Math.round((count / reviews.length) * 100) : 0 };
   });
 
-  const displayedCopies = copies && copies.length > 0 ? copies : (detail.physicalCopies ?? []);
-  const canPlaceHold = !holdStatus && !placingHold && totalCopies > 0 && !isAvailable;
+  const canPlaceHold = !holdStatus && !placingHold && totalBorrowableCopies > 0;
   const holdButtonLabel = holdStatus
-    ? `Đã đặt trước · ${holdStatus}`
-    : isAvailable
-      ? "Có sẵn tại quầy"
-      : totalCopies === 0
-        ? "Chưa có bản in"
-        : "Đặt trước";
+    ? (holdStatus.startsWith("Vị trí") ? `Đã đặt trước · ${holdStatus}` : `Đã giữ sách · ${holdStatus}`)
+    : totalCopies === 0
+      ? "Chưa có bản in"
+      : totalBorrowableCopies === 0
+        ? "Chỉ đọc tại chỗ"
+        : isAvailable
+          ? "Giữ sách"
+          : "Đặt trước";
   const holdButtonTitle = holdStatus
-    ? "Bạn đã có yêu cầu đặt trước cho tài liệu này"
-    : isAvailable
-      ? "Tài liệu đang có bản sẵn trên kệ, bạn có thể mượn trực tiếp tại quầy"
-      : totalCopies === 0
-        ? "Tài liệu này chưa có bản in để đặt trước"
-        : "Đăng ký vào hàng chờ đặt trước tài liệu";
+    ? "Bạn đã có yêu cầu giữ hoặc đặt trước cho tài liệu này"
+    : totalCopies === 0
+      ? "Tài liệu này chưa có bản in để giữ hoặc đặt trước"
+      : totalBorrowableCopies === 0
+        ? "Tài liệu chỉ có bản phục vụ tại phòng đọc, không cho mượn về"
+        : isAvailable
+          ? "Giữ ngay 1 bản sách mượn để đến quầy nhận trực tiếp trước hạn"
+          : "Hết bản mượn sẵn, đăng ký vào hàng chờ đặt trước tài liệu";
 
   const handleToggleFavorite = async () => {
     if (!getAccessToken()) {
@@ -244,32 +255,45 @@ function DocumentDetail({ requestedDocId }: { requestedDocId: string }) {
   const handlePlaceHold = async () => {
     if (placingHold || holdStatus) return;
     if (!getAccessToken()) {
-      setToast({ tone: "info", title: "Cần đăng nhập", text: "Vui lòng đăng nhập để đặt trước tài liệu." });
+      setToast({ tone: "info", title: "Cần đăng nhập", text: "Vui lòng đăng nhập để giữ hoặc đặt trước tài liệu." });
       return;
     }
-    if (isAvailable) {
+    if (totalBorrowableCopies <= 0) {
       setToast({
         tone: "info",
-        title: "Tài liệu đang có sẵn",
-        text: "Sách hiện vẫn còn bản sẵn sàng trên kệ, bạn có thể mượn trực tiếp tại quầy.",
+        title: "Không thể giữ sách",
+        text: "Tài liệu này chỉ có bản phục vụ tại phòng đọc hoặc chưa có bản sách mượn.",
       });
       return;
     }
     setPlacingHold(true);
     try {
       const response = await circulationService.placeHold({ documentId: activeDocId });
-      setHoldStatus("Vị trí hàng chờ #" + response.queuePosition);
-      setToast({
-        tone: "success",
-        title: "Đặt trước thành công",
-        text: `Đã đăng ký đặt trước tài liệu. Vị trí hàng chờ #${response.queuePosition}.`,
-      });
+      if (response.status === "READY_FOR_PICKUP") {
+        const deadlineLabel = response.pickupDeadline ? formatDateVi(response.pickupDeadline) : "";
+        setHoldStatus(deadlineLabel ? `Giữ đến ${deadlineLabel}` : "Sẵn sàng nhận tại quầy");
+        setToast({
+          tone: "success",
+          title: "Giữ sách thành công",
+          text: `Đã giữ bản sách${response.barcode ? ` ${response.barcode}` : ""}${deadlineLabel ? ` đến hết ngày ${deadlineLabel}` : ""}. Vui lòng đến quầy nhận trực tiếp.`,
+        });
+      } else {
+        setHoldStatus("Vị trí hàng chờ #" + (response.queuePosition ?? "—"));
+        setToast({
+          tone: isAvailable ? "info" : "success",
+          title: "Đặt trước thành công",
+          text: isAvailable
+            ? `Bản sách mượn cuối cùng vừa được bạn đọc khác giữ trước. Hệ thống đã xếp bạn vào hàng chờ vị trí #${response.queuePosition ?? "—"}.`
+            : `Đã đăng ký đặt trước tài liệu. Vị trí hàng chờ #${response.queuePosition ?? "—"}.`,
+        });
+      }
+      setRevision((value) => value + 1);
       window.dispatchEvent(new Event("ptit:notifications-updated"));
     } catch (error) {
       setToast({
         tone: "error",
-        title: "Không thể đặt trước",
-        text: error instanceof Error ? error.message : "Không đặt trước được tài liệu.",
+        title: "Không thể giữ sách",
+        text: error instanceof Error ? error.message : "Không giữ hoặc đặt trước được tài liệu.",
       });
     } finally {
       setPlacingHold(false);
@@ -303,8 +327,16 @@ function DocumentDetail({ requestedDocId }: { requestedDocId: string }) {
                 {detail.physicalDescription && <p className="detail-subtitle">{detail.physicalDescription}</p>}
                 <p className="detail-author">Tác giả: <strong>{detail.authors?.join(", ") || "Chưa cập nhật"}</strong></p>
               </div>
-              <Badge tone={isAvailable ? "success" : "warning"}>
-                <Status tone={isAvailable ? "success" : "warning"}>{isAvailable ? "Có sẵn" : "Hết bản trống"}</Status>
+              <Badge tone={isAvailable ? "success" : totalBorrowableCopies === 0 && readingRoomCopies > 0 ? "info" : "warning"}>
+                <Status tone={isAvailable ? "success" : totalBorrowableCopies === 0 && readingRoomCopies > 0 ? "neutral" : "warning"}>
+                  {isAvailable
+                    ? "Còn sách mượn"
+                    : totalBorrowableCopies > 0
+                      ? "Hết sách mượn"
+                      : readingRoomCopies > 0
+                        ? "Chỉ đọc tại chỗ"
+                        : "Chưa có bản in"}
+                </Status>
               </Badge>
             </div>
             <div className="detail-rating-row">
@@ -322,8 +354,22 @@ function DocumentDetail({ requestedDocId }: { requestedDocId: string }) {
             <div className="detail-availability">
               <div className="detail-physical">
                 <span><Icon name="library" />BẢN IN</span>
-                <strong>{totalCopies ? `${availableCopies} / ${totalCopies} bản có sẵn` : "Chưa có bản in"}</strong>
-                <small>{totalCopies ? "Mượn tại quầy thủ thư" : "Thư viện chưa nhập bản giấy"}</small>
+                <strong>
+                  {totalBorrowableCopies > 0
+                    ? `${availableCopies} / ${totalBorrowableCopies} bản mượn có sẵn`
+                    : readingRoomCopies > 0
+                      ? `${readingRoomCopies} bản đọc tại chỗ`
+                      : "Chưa có bản in"}
+                </strong>
+                <small>
+                  {totalBorrowableCopies > 0
+                    ? (readingRoomCopies > 0
+                      ? `Phòng mượn · ${readingRoomCopies} bản phòng đọc`
+                      : "Có thể giữ sách hoặc mượn tại quầy")
+                    : readingRoomCopies > 0
+                      ? "Chỉ phục vụ tại phòng đọc, không cho mượn về"
+                      : "Thư viện chưa nhập bản giấy"}
+                </small>
               </div>
               <div className="detail-digital">
                 <span><Icon name="document" />TÀI LIỆU SỐ</span>
@@ -372,6 +418,7 @@ function DocumentDetail({ requestedDocId }: { requestedDocId: string }) {
                         <th>Mã vạch</th>
                         <th>Mã xếp giá</th>
                         <th>Vị trí kệ</th>
+                        <th>Loại sách</th>
                         <th>Tình trạng vật lý</th>
                         <th>Trạng thái lưu thông</th>
                         {isStaff && <th>Người mượn / Giữ chỗ</th>}
@@ -379,11 +426,17 @@ function DocumentDetail({ requestedDocId }: { requestedDocId: string }) {
                     </thead>
                     <tbody>{displayedCopies.map((copy) => {
                       const status = copyStatuses[copy.status ?? ""] ?? { label: copy.status || "—", tone: "neutral" as const };
+                      const isReadingRoom = copy.isBorrowable === false;
                       const isOverdue = Boolean(copy.currentDueDate && new Date(copy.currentDueDate).getTime() < Date.now());
                       return <tr key={copy.id}>
                         <td><strong>{copy.barcode}</strong></td>
                         <td>{copy.callNumber || "—"}</td>
                         <td>{copy.shelfLocation || "—"}</td>
+                        <td>
+                          <Badge tone={isReadingRoom ? "info" : "neutral"}>
+                            {isReadingRoom ? "Sách đọc" : "Sách mượn"}
+                          </Badge>
+                        </td>
                         <td>{copy.condition ? <Status tone={physicalConditionTone(copy.condition)}>{copy.condition}</Status> : "—"}</td>
                         <td><Badge tone={status.tone}>{status.label}</Badge></td>
                         {isStaff && (

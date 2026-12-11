@@ -850,8 +850,8 @@ export default function MyLibraryPage({ initialTab = "Đang mượn" }: { initia
               <EmptyState
                 surface="card"
                 icon="bookmark"
-                title="Bạn chưa có yêu cầu đặt trước nào"
-                description="Khi bản in tạm hết, bạn có thể đặt trước để giữ chỗ ngay khi tài liệu được hoàn trả."
+                title="Bạn chưa có yêu cầu giữ hoặc đặt trước nào"
+                description="Bạn có thể giữ ngay bản sách mượn đang có sẵn để đến nhận tại quầy hoặc đăng ký vào hàng chờ khi tạm hết sách."
                 action={<Button variant="secondary" size="sm" icon="search" onClick={() => navigate("/reader/search")}>Tìm tài liệu</Button>}
               />
             ) : (
