@@ -1,8 +1,12 @@
 import { useRef } from "react"
-import { Button, Field, SelectField } from "../../../design-system"
+import { Alert, Button, Field, SelectField } from "../../../design-system"
 import type { Policy } from "../model/settings.types.ts"
-import { userTypeLabels } from "../model/settings.constants.ts"
-import { policyDraft, validatePolicy } from "../model/settings.validation.ts"
+import { docTypeLabels, userTypeLabels } from "../model/settings.constants.ts"
+import {
+  emptyPolicyDraft,
+  policyDraft,
+  validatePolicy,
+} from "../model/settings.validation.ts"
 import { parsePolicyResponse } from "../model/settings.parsers.ts"
 import useSettingsForm from "../hooks/useSettingsForm"
 import SettingsDialog from "./SettingsDialog"
@@ -18,22 +22,23 @@ export default function PolicyForm({
   onSave,
   onClose,
 }: {
-  policy: Policy
-  onSave: (policy: Policy, signal: AbortSignal) => Promise<void>
+  policy?: Policy
+  onSave: (
+    policy: Omit<Policy, "id"> & { id?: number },
+    signal: AbortSignal,
+  ) => Promise<void>
   onClose: () => void
 }) {
-  const form = useSettingsForm(policyDraft(policy))
+  const form = useSettingsForm(policy ? policyDraft(policy) : emptyPolicyDraft)
   const element = useRef<HTMLFormElement>(null)
   return (
     <SettingsDialog
-      title="Chỉnh sửa chính sách"
+      title={policy ? "Chỉnh sửa chính sách" : "Thêm chính sách mượn trả"}
       saving={form.saving}
       onClose={onClose}
     >
       {form.message && (
-        <p className="configuration-form-error" role="alert">
-          {form.message}
-        </p>
+        <Alert tone="error" className="configuration-form-error">{form.message}</Alert>
       )}
       <form
         ref={element}
@@ -41,18 +46,18 @@ export default function PolicyForm({
         onSubmit={async (event) => {
           event.preventDefault()
           const saved = await form.submit(validatePolicy, (draft, signal) =>
-            onSave(
-              parsePolicyResponse({
-                id: policy.id,
+            {
+              const { id: _placeholder, ...value } = parsePolicyResponse({
+                id: policy?.id ?? 1,
                 ...draft,
                 docType: draft.docType.trim(),
                 loanDays: Number(draft.loanDays),
                 maxLoans: Number(draft.maxLoans),
                 maxRenewals: Number(draft.maxRenewals),
                 holdExpiryDays: Number(draft.holdExpiryDays),
-              }),
-              signal,
-            ),
+              })
+              return onSave(policy ? { ...value, id: policy.id } : value, signal)
+            },
           )
           if (saved) onClose()
           else
@@ -66,14 +71,14 @@ export default function PolicyForm({
         <div className="configuration-form-grid">
           <fieldset disabled={form.saving}>
             <SelectField
-              label="Loại độc giả"
+              label="Loại bạn đọc"
               name="userType"
               value={form.draft.userType}
               error={form.errors.userType}
               aria-invalid={!!form.errors.userType}
               onChange={(event) => form.change("userType", event.target.value)}
             >
-              <option value="">Chọn loại độc giả</option>
+              <option value="">Chọn loại bạn đọc</option>
               {Object.entries(userTypeLabels).map(([key, value]) => (
                 <option key={key} value={key}>
                   {value}
@@ -87,10 +92,18 @@ export default function PolicyForm({
               value={form.draft.docType}
               error={form.errors.docType}
               aria-invalid={!!form.errors.docType}
+              list="policy-doc-types"
               onChange={(event) => form.change("docType", event.target.value)}
             />
+            <datalist id="policy-doc-types">
+              {Object.entries(docTypeLabels).map(([key, value]) => (
+                <option key={key} value={key}>
+                  {value}
+                </option>
+              ))}
+            </datalist>
             <p className="configuration-field-note">
-              Nhập đúng mã loại tài liệu đang được catalog sử dụng.
+              Nhập đúng mã loại tài liệu catalog đang dùng: {Object.keys(docTypeLabels).join(", ")}.
             </p>
             {numbers.map(([key, label, min]) => (
               <Field

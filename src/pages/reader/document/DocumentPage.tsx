@@ -319,7 +319,7 @@ export default function DocumentReader({ documentId }: { documentId: string }) {
     setContentQuery(draft.trim());
   };
 
-  // Xoá hẳn lượt tìm: ô nhập, kết quả, vùng tô sáng (và q trên URL ở chế độ theo nội dung)
+  // Xóa hẳn lượt tìm: ô nhập, kết quả, vùng tô sáng (và q trên URL ở chế độ theo nội dung)
   const clearSearch = () => {
     setDraft("");
     if (findMode === "exact") setExactQuery("");

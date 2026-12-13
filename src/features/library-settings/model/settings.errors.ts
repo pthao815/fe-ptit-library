@@ -18,6 +18,7 @@ export class SettingsError extends Error {
 export function settingsError(
   error: unknown,
   resource: "policies" | "penalty-types" | "search-configs",
+  method: "GET" | "POST" | "PUT" | "DELETE" = "GET",
 ): SettingsError {
   const result = new SettingsError(
     error instanceof Error ? error.message : "Không thể xử lý yêu cầu.",
@@ -43,9 +44,15 @@ export function settingsError(
         result.fields[key] = "Giá trị không được backend chấp nhận."
     }
   }
-  if (resource === "penalty-types" && error.status === 409) {
+  if (error.status === 409 && method === "DELETE") {
+    result.message =
+      error.message || "Không thể xóa vì dữ liệu đang được sử dụng."
+  } else if (resource === "penalty-types" && error.status === 409) {
     result.message = "Mã loại phạt đã tồn tại."
     result.fields.code = result.message
+  } else if (resource === "policies" && error.status === 409) {
+    result.message = "Đã có chính sách cho loại bạn đọc và loại tài liệu này."
+    result.fields.docType = result.message
   }
   return result
 }

@@ -3,7 +3,6 @@ import { useEffect, useMemo, useState } from "react";
 import { Badge, Breadcrumb, Button, EmptyState, Icon, LoadingState, Modal, Pagination, Rating, SearchInput, Status, Toast } from "../../../design-system";
 import LibraryListCard from "../../../components/books/LibraryListCard";
 import { libraryTabs } from "../../../constants/library-options";
-import { loanBooks, shelfGroups } from "../../../data/my-library";
 import { catalogService, removeTrackedFavoriteById } from "../../../services/catalog.service";
 import { circulationService } from "../../../services/circulation.service";
 import { getAccessToken } from "../../../services/session";
@@ -105,7 +104,11 @@ function ReservationCard({ hold, index, onCancel }: { hold: MyHoldItemDto; index
   );
 }
 
-type LoanItem = typeof loanBooks[number] & {
+type LoanItem = Book & {
+  borrowed: string;
+  due: string;
+  days: number;
+  renewable: boolean;
   circulationId?: number;
   barcode?: string;
 };
@@ -182,26 +185,14 @@ function PersonalShelf({
   onRemoveFavorite?: (book: Book) => void;
 }) {
   const navigate = useNavigate();
-  const isWantToRead = group === "Muốn đọc";
-  const [localBooks, setLocalBooks] = useState<Book[]>(() => shelfGroups[group] || []);
-  useEffect(() => {
-    if (!isWantToRead) {
-      setLocalBooks(shelfGroups[group] || []);
-    }
-  }, [group, isWantToRead]);
+  // Chỉ còn tủ "Muốn đọc" (danh sách yêu thích từ backend); chưa có API tiến độ đọc
+  const isWantToRead = true;
+  const shelfBooks = favoriteBooks ?? [];
+  const totalCount = favoritesTotal ?? shelfBooks.length;
+  const status = "Đã lưu";
+  const statusHint = "Trong danh sách cá nhân";
 
-  const shelfBooks = isWantToRead ? (favoriteBooks ?? []) : localBooks;
-  const totalCount = isWantToRead ? (favoritesTotal ?? shelfBooks.length) : shelfBooks.length;
-  const status = isWantToRead ? "Đã lưu" : group === "Đang đọc" ? "Đang đọc dở" : "Đã hoàn thành";
-  const statusHint = isWantToRead ? "Trong danh sách cá nhân" : group === "Đang đọc" ? "Tiếp tục từ lần gần nhất" : "Đã đọc toàn bộ";
-
-  const handleRemove = (book: Book) => {
-    if (isWantToRead && onRemoveFavorite) {
-      onRemoveFavorite(book);
-      return;
-    }
-    setLocalBooks((items) => items.filter((item) => item.id !== book.id));
-  };
+  const handleRemove = (book: Book) => onRemoveFavorite?.(book);
 
   if (isWantToRead && favoritesStatus === "loading") {
     return <LoadingState variant="list" count={3} surface="card" title="Đang tải tủ sách yêu thích…" />;
@@ -234,19 +225,19 @@ function PersonalShelf({
           action={<Button variant="secondary" size="sm" icon="search" onClick={() => navigate("/reader/search")}>Khám phá tài liệu</Button>}
         />
       ) : (
-        <div className="loan-list">{shelfBooks.map((book, index) => (
+        <div className="loan-list">{shelfBooks.map((book) => (
           <LibraryListCard
             key={book.documentId || book.id}
             book={book}
             badge={book.type}
-            badgeTone={group === "Đã đọc" ? "success" : group === "Đang đọc" ? "info" : "brand"}
+            badgeTone="brand"
             status={status}
             statusHint={statusHint}
-            statusTone={group === "Đã đọc" ? "success" : "info"}
+            statusTone="info"
             details={[
               { label: "Năm xuất bản", value: book.year },
               { label: "Định dạng", value: book.type === "Tài liệu số" ? "Tài liệu số" : "Bản in" },
-              { label: group === "Đang đọc" ? "Tiến độ đọc" : "Đánh giá", value: group === "Đang đọc" ? `${42 + index * 23}% hoàn thành` : book.rating > 0 ? <Rating value={book.rating} /> : "Chưa có đánh giá" },
+              { label: "Đánh giá", value: book.rating > 0 ? <Rating value={book.rating} /> : "Chưa có đánh giá" },
             ]}
             actions={
               <>
@@ -260,7 +251,7 @@ function PersonalShelf({
                     )
                   }
                 >
-                  {group === "Đang đọc" ? "Tiếp tục đọc" : group === "Đã đọc" ? "Đọc lại" : "Xem chi tiết"}
+                  Xem chi tiết
                 </Button>
                 <Button variant="ghost" size="sm" icon="bookmark" onClick={() => handleRemove(book)}>
                   Bỏ khỏi danh sách
@@ -542,9 +533,9 @@ export default function MyLibraryPage({ initialTab = "Đang mượn" }: { initia
         </div>
 
         <section className="library-summary-grid" aria-label="Tổng quan tài khoản thư viện">
-          <article><span className="summary-icon summary-brand"><Icon name="book" /></span><div><small>Đang mượn</small><strong>{String(loans.length).padStart(2, "0")}</strong><p>{loans.length} tài liệu đang lưu thông</p></div></article>
-          <article><span className="summary-icon summary-warning"><Icon name="info" /></span><div><small>Sắp đến hạn</small><strong>{String(loans.filter((l) => l.days <= 7).length).padStart(2, "0")}</strong><p>{overdueCount} tài liệu đã quá hạn</p></div></article>
-          <article><span className="summary-icon summary-info"><Icon name="bookmark" /></span><div><small>Đặt trước</small><strong>{String(reservations.length).padStart(2, "0")}</strong><p>{reservations.length === 0 ? "Chưa có lượt đặt trước" : readyHolds > 0 ? `${readyHolds} tài liệu sẵn sàng nhận` : `${reservations.length} tài liệu trong hàng chờ`}</p></div></article>
+          <article><span className="summary-icon summary-brand"><Icon name="book" /></span><div><small>Đang mượn</small><strong>{String(loans.length)}</strong><p>{loans.length} tài liệu đang lưu thông</p></div></article>
+          <article><span className="summary-icon summary-warning"><Icon name="info" /></span><div><small>Sắp đến hạn</small><strong>{String(loans.filter((l) => l.days <= 7).length)}</strong><p>{overdueCount} tài liệu đã quá hạn</p></div></article>
+          <article><span className="summary-icon summary-info"><Icon name="bookmark" /></span><div><small>Đặt trước</small><strong>{String(reservations.length)}</strong><p>{reservations.length === 0 ? "Chưa có lượt đặt trước" : readyHolds > 0 ? `${readyHolds} tài liệu sẵn sàng nhận` : `${reservations.length} tài liệu trong hàng chờ`}</p></div></article>
           <article><span className="summary-icon summary-error"><Icon name="error" /></span><div><small>Công nợ</small><strong>{`${unpaidDebt.toLocaleString("vi-VN")}đ`}</strong><p>{!finesSummary ? "Chưa tải được công nợ" : unpaidDebt > 0 ? "Cần hoàn tất thanh toán" : "Không có công nợ"}</p></div></article>
         </section>
 
@@ -576,7 +567,7 @@ export default function MyLibraryPage({ initialTab = "Đang mượn" }: { initia
 
         {activeTab === "Đang mượn" && (
           <div className="library-tab-content">
-            <div className="tab-content-heading"><div><h2>Tài liệu đang mượn</h2><p>Kiểm tra thời hạn và gia hạn các tài liệu đủ điều kiện.</p></div><Badge tone="warning">{String(overdueCount).padStart(2, "0")} TÀI LIỆU QUÁ HẠN</Badge></div>
+            <div className="tab-content-heading"><div><h2>Tài liệu đang mượn</h2><p>Kiểm tra thời hạn và gia hạn các tài liệu đủ điều kiện.</p></div>{overdueCount > 0 && <Badge tone="warning">{`${overdueCount} tài liệu quá hạn`}</Badge>}</div>
             {historyStatus === "loading" ? (
               <LoadingState variant="list" count={3} surface="card" title="Đang tải tài liệu đang mượn…" />
             ) : historyStatus === "error" ? (
@@ -624,7 +615,6 @@ export default function MyLibraryPage({ initialTab = "Đang mượn" }: { initia
               ) : (
                 <p className="debt-clear">Bạn không có khoản phạt nào chưa thanh toán.</p>
               )}
-              <p className="debt-note"><Icon name="info" size={14} />Vui lòng thanh toán tại quầy lưu thông. Một số chức năng mượn và gia hạn có thể bị giới hạn khi còn công nợ.</p>
             </section>
           </div>
         )}
@@ -862,9 +852,9 @@ export default function MyLibraryPage({ initialTab = "Đang mượn" }: { initia
           </div>
         )}
 
-        {["Muốn đọc", "Đang đọc", "Đã đọc"].includes(activeTab) && (
+        {activeTab === "Muốn đọc" && (
           <div className="library-tab-content">
-            <div className="tab-content-heading"><div><h2>{activeTab}</h2><p>{activeTab === "Muốn đọc" ? "Các tài liệu bạn đã lưu để khám phá sau." : activeTab === "Đang đọc" ? "Các tài liệu số bạn đang đọc dở." : "Các tài liệu bạn đã hoàn thành."}</p></div></div>
+            <div className="tab-content-heading"><div><h2>{activeTab}</h2><p>Các tài liệu bạn đã lưu để khám phá sau.</p></div></div>
             <PersonalShelf
               group={activeTab}
               favoriteBooks={favoriteBooks}

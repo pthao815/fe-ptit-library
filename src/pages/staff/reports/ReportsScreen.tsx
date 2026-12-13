@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Badge, Breadcrumb, Button, CustomSelect, EmptyState, Icon, LoadingState, Pagination } from "../../../design-system";
+import { Alert, Badge, Breadcrumb, Button, CustomSelect, EmptyState, Icon, LoadingState, Pagination } from "../../../design-system";
 import { analyticsService } from "../../../services/analytics.service";
 import { userService } from "../../../services/user.service";
 import { getAccessToken } from "../../../services/session";
@@ -275,10 +275,10 @@ export default function ReportsScreen() {
       </section>
 
       {loadError && (
-        <div role="alert" style={{ marginTop: 14, display: "flex", alignItems: "center", gap: 12 }}>
-          <span>{loadError}</span>
-          <Button variant="secondary" size="sm" onClick={() => setRevision((v) => v + 1)}>Thử lại</Button>
-        </div>
+        <Alert tone="error" title="Không tải được số liệu" className="page-alert-top"
+          action={<Button variant="secondary" size="sm" onClick={() => setRevision((v) => v + 1)}>Thử lại</Button>}>
+          {loadError}
+        </Alert>
       )}
 
       <section className="report-kpi-grid">

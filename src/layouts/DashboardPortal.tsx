@@ -16,6 +16,7 @@ import ReaderManagementPage from "../pages/staff/readers/ReaderManagementPage";
 import NotificationManagementPage from "../pages/staff/notifications/NotificationManagementPage";
 import ReportsScreen from "../pages/staff/reports/ReportsScreen";
 import SettingsWorkspace from "../features/library-settings/components/SettingsWorkspace";
+import StaffAccountsPage from "../pages/admin/StaffAccountsPage";
 
 // Lối tắt trên trang chủ quản trị
 const ADMIN_SHORTCUTS: { label: string; icon: IconName; description: string }[] = [
@@ -24,6 +25,8 @@ const ADMIN_SHORTCUTS: { label: string; icon: IconName; description: string }[] 
   { label: "Cấu hình tra cứu", icon: "search", description: "Cấu hình bóc tách và chỉ mục tìm kiếm mặc định" },
   { label: "Quản lý tài liệu", icon: "book", description: "Biên mục, bản giấy và tài liệu số" },
   { label: "Bạn đọc", icon: "users", description: "Hồ sơ bạn đọc và trạng thái thẻ thư viện" },
+  { label: "Tài khoản nhân viên", icon: "user", description: "Tạo tài khoản thủ thư, phân quyền và đặt lại mật khẩu" },
+  { label: "Thống kê & báo cáo", icon: "chart", description: "Số liệu lưu thông, tài liệu và bạn đọc" },
   { label: "Thông báo", icon: "bell", description: "Soạn và gửi thông báo tới bạn đọc hoặc toàn hệ thống" },
 ];
 
@@ -52,12 +55,12 @@ export default function DashboardPortal({ role, path }: { role: "staff" | "admin
     { path: "readers", element: <ReaderManagementPage /> },
     { path: "notifications", element: <NotificationManagementPage /> },
     { path: "profile", element: <WorkProfilePage role={role} /> },
+    { path: "reports", element: <ReportsScreen /> },
     ...(isStaff ? [
       { index: true, element: <StaffDashboard /> },
       { path: "circulation", element: <CirculationScreen /> },
       { path: "digital-processing", element: <DigitalProcessingPage /> },
       { path: "reservations", element: <ReservationManagementPage /> },
-      { path: "reports", element: <ReportsScreen /> },
     ] : []),
     ...(!isStaff ? [
       { index: true, element: <section className="materials-page admin-home">
@@ -77,6 +80,7 @@ export default function DashboardPortal({ role, path }: { role: "staff" | "admin
             </Link>)}
         </nav>
       </section> },
+      { path: "staff-accounts", element: <StaffAccountsPage /> },
       { path: "workspace", element: <Navigate replace to="/admin" /> },
     ] : []),
   ]);
@@ -107,7 +111,7 @@ export default function DashboardPortal({ role, path }: { role: "staff" | "admin
             event.preventDefault();
             const keyword = String(new FormData(event.currentTarget).get("keyword") ?? "").trim();
             navigate("/" + role + "/materials?" + new URLSearchParams({ q: keyword }));
-          }}><SearchInput name="keyword" placeholder="Tìm tài liệu..." /></form>
+          }}><SearchInput shortcut name="keyword" placeholder="Tìm tài liệu..." /></form>
           <div className="workspace-header-actions">
             <UserMenu open={userOpen} onToggle={() => setUserOpen(!userOpen)} onProfile={() => { setUserOpen(false); navigate(role === "staff" ? "/staff/profile" : "/admin/profile"); }} onLogout={() => { setUserOpen(false); logout(navigate); }} role={role} />
           </div>

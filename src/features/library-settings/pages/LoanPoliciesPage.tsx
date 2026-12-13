@@ -1,15 +1,28 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Button, Toast } from "../../../design-system"
 import { settingsApi } from "../api"
 import type { Policy } from "../model/settings.types.ts"
-import { userTypeLabels } from "../model/settings.constants.ts"
+import { docTypeLabels, userTypeLabels } from "../model/settings.constants.ts"
 import useSettingsCollection from "../hooks/useSettingsCollection"
 import SettingsPanel from "../components/SettingsPanel"
 import PolicyForm from "../components/PolicyForm"
+import ConfirmDeleteDialog from "../components/ConfirmDeleteDialog"
+
+const POLICY_NOTE =
+  "Mượn, gia hạn và đặt trước đều áp dụng chính sách khớp loại bạn đọc và loại tài liệu. Nếu chưa có chính sách khớp, hệ thống sẽ từ chối giao dịch."
+
 export default function LoanPoliciesPage({ canWrite }: { canWrite: boolean }) {
   const collection = useSettingsCollection(settingsApi.listPolicies)
-  const [editing, setEditing] = useState<Policy | null>(null)
-  const [notice, setNotice] = useState(false)
+  const [editor, setEditor] = useState<{ policy?: Policy } | null>(null)
+  const [deleting, setDeleting] = useState<Policy | null>(null)
+  const [notice, setNotice] = useState("")
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(""), 4000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
+  const describe = (policy: Policy) =>
+    `${userTypeLabels[policy.userType]} · ${docTypeLabels[policy.docType] ?? policy.docType}`
   return (
     <>
       <SettingsPanel
@@ -18,12 +31,20 @@ export default function LoanPoliciesPage({ canWrite }: { canWrite: boolean }) {
         status={collection.status}
         error={collection.error}
         reload={collection.reload}
+        emptyDescription={`Chưa có chính sách nào. ${POLICY_NOTE}`}
+        actions={
+          canWrite && (
+            <Button icon="plus" onClick={() => setEditor({})}>
+              Thêm chính sách
+            </Button>
+          )
+        }
       >
         <table className="configuration-table">
           <thead>
             <tr>
               {[
-                "Loại độc giả",
+                "Loại bạn đọc",
                 "Loại tài liệu",
                 "Ngày mượn",
                 "Số lượng tối đa",
@@ -45,7 +66,8 @@ export default function LoanPoliciesPage({ canWrite }: { canWrite: boolean }) {
                   <small>{policy.userType}</small>
                 </th>
                 <td>
-                  <code>{policy.docType}</code>
+                  {docTypeLabels[policy.docType] ?? policy.docType}
+                  <small className="configuration-code">{policy.docType}</small>
                 </td>
                 <td>{policy.loanDays} ngày</td>
                 <td>{policy.maxLoans} tài liệu</td>
@@ -56,10 +78,18 @@ export default function LoanPoliciesPage({ canWrite }: { canWrite: boolean }) {
                     <Button
                       size="sm"
                       variant="secondary"
-                      aria-label={`Sửa chính sách ${userTypeLabels[policy.userType]} ${policy.docType}`}
-                      onClick={() => setEditing(policy)}
+                      aria-label={`Sửa chính sách ${describe(policy)}`}
+                      onClick={() => setEditor({ policy })}
                     >
                       Chỉnh sửa
+                    </Button>{" "}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Xóa chính sách ${describe(policy)}`}
+                      onClick={() => setDeleting(policy)}
+                    >
+                      Xóa
                     </Button>
                   </td>
                 )}
@@ -68,24 +98,45 @@ export default function LoanPoliciesPage({ canWrite }: { canWrite: boolean }) {
           </tbody>
         </table>
       </SettingsPanel>
+      {collection.status === "ready" && collection.data.length > 0 && (
+        <p className="configuration-footnote">{POLICY_NOTE}</p>
+      )}
       {notice && (
-        <div className="configuration-notice">
-          <Toast title="Cập nhật thành công" onClose={() => setNotice(false)}>
-            Backend đã xác nhận lưu thay đổi.
+        <div className="toast-position">
+          <Toast title="Cập nhật thành công" onClose={() => setNotice("")}>
+            {notice}
           </Toast>
         </div>
       )}
-      {editing && (
+      {editor && (
         <PolicyForm
-          key={editing.id}
-          policy={editing}
-          onClose={() => setEditing(null)}
-          onSave={async (value, signal) => {
-            const saved = await settingsApi.updatePolicy(value, signal)
-            collection.setData((items) =>
-              items.map((item) => (item.id === saved.id ? saved : item)),
-            )
-            setNotice(true)
+          key={editor.policy?.id ?? "new"}
+          policy={editor.policy}
+          onClose={() => setEditor(null)}
+          onSave={async ({ id, ...value }, signal) => {
+            if (id === undefined) {
+              const created = await settingsApi.createPolicy(value, signal)
+              collection.setData((items) => [...items, created])
+              setNotice("Đã thêm chính sách mượn trả.")
+            } else {
+              const saved = await settingsApi.updatePolicy({ ...value, id }, signal)
+              collection.setData((items) =>
+                items.map((item) => (item.id === saved.id ? saved : item)),
+              )
+              setNotice("Đã lưu thay đổi chính sách.")
+            }
+          }}
+        />
+      )}
+      {deleting && (
+        <ConfirmDeleteDialog
+          title="Xóa chính sách mượn trả"
+          description={`Xóa chính sách "${describe(deleting)}"? Sau khi xóa, bạn đọc thuộc nhóm này sẽ không mượn, gia hạn hay đặt trước được loại tài liệu này cho tới khi có chính sách mới.`}
+          onClose={() => setDeleting(null)}
+          onConfirm={async (signal) => {
+            await settingsApi.deletePolicy(deleting.id, signal)
+            collection.setData((items) => items.filter((item) => item.id !== deleting.id))
+            setNotice("Đã xóa chính sách mượn trả.")
           }}
         />
       )}

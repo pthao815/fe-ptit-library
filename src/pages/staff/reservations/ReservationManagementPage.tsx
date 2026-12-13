@@ -97,7 +97,6 @@ export default function ReservationManagementPage() {
       <div className="queue-policy-note">
         <span><Icon name="info" /></span>
         <div><strong>Hàng đợi áp dụng nguyên tắc đến trước, phục vụ trước</strong><p>Bạn đọc có thể giữ ngay bản sách mượn đang sẵn trên kệ để đến nhận trực tiếp, hoặc đăng ký vào hàng chờ khi tạm hết sách. Lượt giữ quá hạn nhận sẽ tự hết hạn và chuyển cho người tiếp theo; thủ thư chỉ cần chuyển lượt thủ công khi bạn đọc từ chối nhận.</p></div>
-        <Badge tone="info">FIFO</Badge>
       </div>
 
       <div className="reservation-queue-toolbar">
@@ -121,25 +120,25 @@ export default function ReservationManagementPage() {
             <section className="reservation-group-card" key={group.documentId}>
               <header>
                 <div className="reservation-book-cover"><BookCover book={{ id: groupIndex, documentId: group.documentId, title: group.title, author: "", year: String(group.year ?? ""), type: formatDocTypeLabel(group.docType ?? undefined), rating: 0, available: holdingCount > 0, code: formatDocTypeLabel(group.docType ?? undefined), cover: pickCoverByIndex(groupIndex) }} /></div>
-                <div className="reservation-book-info"><div><Badge tone={holdingCount > 0 ? "success" : "neutral"}>{holdingCount > 0 ? `ĐANG GIỮ ${holdingCount} BẢN` : "CHƯA CÓ BẢN"}</Badge><span>{formatDocTypeLabel(group.docType ?? undefined)}{group.year ? ` · ${group.year}` : ""}</span></div><h2>{group.title}</h2><p><button type="button" className="link-button" onClick={() => navigate(`/reader/book-detail?id=${encodeURIComponent(group.documentId)}`)}>Xem chi tiết tài liệu</button></p></div>
+                <div className="reservation-book-info"><div>{holdingCount > 0 && <Badge tone="success">{`ĐANG GIỮ ${holdingCount} BẢN`}</Badge>}<span>{formatDocTypeLabel(group.docType ?? undefined)}{group.year ? ` · ${group.year}` : ""}</span></div><h2>{group.title}</h2><p><button type="button" className="link-button" onClick={() => navigate(`/reader/book-detail?id=${encodeURIComponent(group.documentId)}`)}>Xem chi tiết tài liệu</button></p></div>
                 <div className={`reservation-copy-status ${holding ? "available" : ""}`}><Icon name="library" /><span><small>Tình trạng bản</small><strong>{holding ? `${holding.barcode ?? "—"}${holding.shelfLocation ? ` · ${holding.shelfLocation}` : ""}` : "Chờ bạn đọc trả sách"}</strong></span></div>
                 <div className="queue-total">
                   {waiting === 0 && holdingCount > 0 ? (
                     <>
                       <small>Đang giữ</small>
-                      <strong>{String(holdingCount).padStart(2, "0")}</strong>
+                      <strong>{String(holdingCount)}</strong>
                       <span>người</span>
                     </>
                   ) : holdingCount > 0 ? (
                     <>
                       <small>Trong hàng đợi</small>
-                      <strong>{String(group.holds.length).padStart(2, "0")}</strong>
+                      <strong>{String(group.holds.length)}</strong>
                       <span>{`${waiting} chờ · ${holdingCount} giữ`}</span>
                     </>
                   ) : (
                     <>
                       <small>Đang chờ</small>
-                      <strong>{String(waiting).padStart(2, "0")}</strong>
+                      <strong>{String(waiting)}</strong>
                       <span>người</span>
                     </>
                   )}
@@ -180,7 +179,7 @@ export default function ReservationManagementPage() {
         <div className="modal-actions"><Button variant="ghost" onClick={() => setAction(null)}>Quay lại</Button><Button variant={action?.type === "cancel" ? "danger" : "primary"} loading={working} onClick={execute}>{action?.type === "transfer" ? "Chuyển lượt" : "Hủy lượt đặt trước"}</Button></div>
       </Modal>
 
-      {toast && <Toast tone={toast.tone} title="Quản lý đặt trước" onClose={() => setToast(null)}>{toast.text}</Toast>}
+      {toast && <div className="toast-position"><Toast tone={toast.tone} title="Quản lý đặt trước" onClose={() => setToast(null)}>{toast.text}</Toast></div>}
     </div>
   );
 }

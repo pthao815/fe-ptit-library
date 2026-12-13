@@ -150,8 +150,21 @@ export function Field({
   );
 }
 
-export function SearchInput({ className = "", ...props }: InputHTMLAttributes<HTMLInputElement>) {
-  return <label className={`search-input ${className}`}><Icon name="search" /><input aria-label="Tìm kiếm" {...props} /><kbd>Ctrl K</kbd></label>;
+export function SearchInput({ className = "", shortcut = false, ...props }: InputHTMLAttributes<HTMLInputElement> & { shortcut?: boolean }) {
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!shortcut) return;
+    const focusOnShortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        input.current?.focus();
+        input.current?.select();
+      }
+    };
+    document.addEventListener("keydown", focusOnShortcut);
+    return () => document.removeEventListener("keydown", focusOnShortcut);
+  }, [shortcut]);
+  return <label className={`search-input ${className}`}><Icon name="search" /><input ref={input} aria-label="Tìm kiếm" aria-keyshortcuts={shortcut ? "Control+K" : undefined} {...props} />{shortcut && <kbd>Ctrl K</kbd>}</label>;
 }
 
 export type SelectOption = { value: string; label: string; disabled?: boolean };
@@ -507,6 +520,33 @@ export function Avatar({ name, size = "md" }: { name: string; size?: "sm" | "md"
 
 export function Rating({ value = 4 }: { value?: number }) {
   return <span className="rating" aria-label={`${value} trên 5 sao`}>{[1, 2, 3, 4, 5].map((star) => <span key={star} className={star <= value ? "filled" : ""}>★</span>)}</span>;
+}
+
+/** Banner thông báo trong trang: khóa tài khoản, lỗi thao tác, lưu ý. */
+export function Alert({
+  tone = "info",
+  title,
+  children,
+  action,
+  className = "",
+}: {
+  tone?: "info" | "success" | "warning" | "error";
+  title?: ReactNode;
+  children?: ReactNode;
+  action?: ReactNode;
+  className?: string;
+}) {
+  const icon: IconName = tone === "success" ? "success" : tone === "info" ? "info" : "error";
+  return (
+    <div className={`ds-alert ds-alert-${tone} ${className}`} role={tone === "error" || tone === "warning" ? "alert" : "status"}>
+      <span className="ds-alert-icon"><Icon name={icon} size={18} /></span>
+      <div className="ds-alert-body">
+        {title && <strong className="ds-alert-title">{title}</strong>}
+        {children && <div className="ds-alert-text">{children}</div>}
+      </div>
+      {action && <div className="ds-alert-action">{action}</div>}
+    </div>
+  );
 }
 
 export function Status({ tone, children }: { tone: "success" | "warning" | "error" | "neutral"; children: ReactNode }) {

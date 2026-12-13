@@ -232,11 +232,8 @@ export default function MaterialsManagementPage() {
                   <td>
                     <div className="copy-count">
                       <strong>{document.availablePhysicalCopies}/{document.totalPhysicalCopies}</strong>
-                      <small>
-                        {(document.readingRoomCopies ?? 0) > 0
-                          ? `Mượn sẵn / tổng (${document.readingRoomCopies} đọc)`
-                          : "Mượn sẵn / tổng"}
-                      </small>
+                      <small>Sẵn mượn / tổng</small>
+                      {(document.readingRoomCopies ?? 0) > 0 && <small>+{document.readingRoomCopies} đọc tại chỗ</small>}
                     </div>
                   </td>
                   <td>{document.hasDigitalCopy

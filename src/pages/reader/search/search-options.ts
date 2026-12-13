@@ -1,4 +1,4 @@
-import type { SearchResult } from "../../../data/search-results";
+import type { SearchResult } from "../../../types/view-models";
 import type { SmartSearchItemDto } from "../../../types/api";
 import type { Book } from "../../../types/library";
 

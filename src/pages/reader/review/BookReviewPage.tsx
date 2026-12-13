@@ -141,7 +141,7 @@ export default function MaterialReviewPage({ mode = "create" }: { mode?: "create
           <span>Đánh giá tài liệu</span>
         </nav>
         <div className="material-review-heading">
-          <div><p className="eyebrow">CHIA SẺ CẢM NHẬN HỌC THUẬT</p><h1>{preset ? "Chỉnh sửa đánh giá của bạn" : "Đánh giá tài liệu"}</h1><p>Chia sẻ nhận xét khách quan để giúp cộng đồng độc giả lựa chọn tài liệu phù hợp.</p></div>
+          <div><p className="eyebrow">CHIA SẺ CẢM NHẬN HỌC THUẬT</p><h1>{preset ? "Chỉnh sửa đánh giá của bạn" : "Đánh giá tài liệu"}</h1><p>Chia sẻ nhận xét khách quan để giúp cộng đồng bạn đọc lựa chọn tài liệu phù hợp.</p></div>
           <Badge tone="brand">{preset ? "ĐANG CHỈNH SỬA" : "ĐÁNH GIÁ MỚI"}</Badge>
         </div>
 
@@ -189,7 +189,7 @@ export default function MaterialReviewPage({ mode = "create" }: { mode?: "create
             <div className="review-form-section">
               <div className="review-field-heading"><span>03</span><div><h2>Nội dung đánh giá <em>*</em></h2><p>Tối thiểu 20 và tối đa 2.000 ký tự</p></div></div>
               <div className="material-review-textarea"><TextAreaField label="Nhận xét của bạn" placeholder="Chia sẻ cảm nhận của bạn về nội dung, tính chính xác, cách trình bày và mức độ hữu ích của tài liệu đối với việc học tập hoặc nghiên cứu..." value={content} maxLength={2000} onBlur={() => setTouched(true)} onChange={(event) => setContent(event.target.value)} error={touched && content.trim().length < 20 ? "Nội dung đánh giá cần có ít nhất 20 ký tự." : undefined} /><span>{content.length}/2.000 ký tự</span></div>
-              <div className="review-writing-prompts"><strong>Gợi ý nội dung</strong><ul><li>Nội dung có chính xác và dễ hiểu không?</li><li>Tài liệu có hữu ích cho học tập hoặc nghiên cứu không?</li><li>Bạn có khuyến nghị tài liệu này cho độc giả khác không?</li></ul></div>
+              <div className="review-writing-prompts"><strong>Gợi ý nội dung</strong><ul><li>Nội dung có chính xác và dễ hiểu không?</li><li>Tài liệu có hữu ích cho học tập hoặc nghiên cứu không?</li><li>Bạn có khuyến nghị tài liệu này cho bạn đọc khác không?</li></ul></div>
             </div>
 
             <div className="review-academic-note"><Icon name="info" size={17} /><p>Vui lòng đưa ra nhận xét khách quan, tôn trọng tác giả và tập trung vào nội dung tài liệu. Không chia sẻ thông tin cá nhân hoặc nội dung vi phạm quy định.</p></div>

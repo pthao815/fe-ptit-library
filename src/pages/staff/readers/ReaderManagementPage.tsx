@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { Avatar, Badge, Breadcrumb, Button, EmptyState, LoadingState, Modal, Pagination, SearchInput, SelectField, Status } from "../../../design-system";
+import { Alert, Avatar, Badge, Breadcrumb, Button, EmptyState, LoadingState, Modal, Pagination, SearchInput, SelectField, Status } from "../../../design-system";
 import { circulationService } from "../../../services/circulation.service";
 import { userService } from "../../../services/user.service";
 import type { CirculationHistoryItemDto, DepartmentDto, PageResponse, UserDto } from "../../../types/api";
@@ -239,7 +239,7 @@ export default function ReaderManagementPage() {
           </SelectField>
           <Button variant="ghost" size="sm" onClick={() => { setDraftKeyword(""); setParams({}); }}>Xóa bộ lọc</Button>
         </div>
-        {departmentError && <p role="alert">Không tải được khoa/ngành. <Button size="sm" onClick={() => setDepartmentRevision((value) => value + 1)}>Thử lại</Button></p>}
+        {departmentError && <Alert tone="warning" title="Không tải được danh sách khoa/ngành" className="page-alert-top" action={<Button size="sm" variant="secondary" onClick={() => setDepartmentRevision((value) => value + 1)}>Thử lại</Button>} />}
       </section>
 
       <section className="reader-table-panel">
@@ -321,13 +321,15 @@ export default function ReaderManagementPage() {
               </div>
             </div>
 
-            {selectedReader.status === "LOCKED" && selectedReader.lockReason && (
-              <div className="reader-lock-alert" role="status">
-                <div>
-                  <strong>Thẻ thư viện hiện đang bị khóa</strong>
-                  <p>Lý do: {selectedReader.lockReason}</p>
-                </div>
-              </div>
+            {selectedReader.status === "LOCKED" && (
+              <Alert className="reader-lock-alert" tone="error" title="Thẻ thư viện đang bị khóa">
+                <p>{selectedReader.lockReason ? <>Lý do: {selectedReader.lockReason}</> : "Không ghi nhận lý do khóa."} Bạn đọc không thể mượn, gia hạn hoặc đặt trước cho tới khi được mở khóa.</p>
+              </Alert>
+            )}
+            {(selectedReader.status === "EXPIRED" || selectedReader.status === "INACTIVE") && (
+              <Alert className="reader-lock-alert" tone="warning" title={selectedReader.status === "EXPIRED" ? "Thẻ thư viện đã hết hạn" : "Tài khoản đang ngừng hoạt động"}>
+                <p>Bạn đọc chưa thể thực hiện giao dịch mượn trả cho tới khi tài khoản được kích hoạt lại.</p>
+              </Alert>
             )}
 
             <div className="reader-profile-tabs" role="tablist" aria-label="Chi tiết hồ sơ bạn đọc">
@@ -495,15 +497,40 @@ export default function ReaderManagementPage() {
           </div>
         )}
       </Modal>
-      <Modal open={Boolean(cardAction)} onClose={() => { if (!submitting.current) setCardAction(undefined); }} title={cardAction?.lock ? "Khóa thẻ bạn đọc" : "Mở khóa thẻ bạn đọc"}>
-        <p>{cardAction?.reader.fullName} · {cardAction?.reader.userCode}</p>
-        {actionError && <p role="alert">{actionError}</p>}
-        {cardAction?.lock && <SelectField disabled={saving} label="Lý do khóa thẻ" value={reason} onChange={(event) => setReason(event.target.value as keyof typeof reasons)}>
-          {Object.entries(reasons).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </SelectField>}
+      <Modal
+        open={Boolean(cardAction)}
+        onClose={() => { if (!submitting.current) setCardAction(undefined); }}
+        title={cardAction?.lock ? "Khóa thẻ bạn đọc" : "Mở khóa thẻ bạn đọc"}
+        eyebrow="QUẢN LÝ THẺ THƯ VIỆN"
+        className="card-action-modal"
+      >
+        {cardAction && <div className="card-action-body">
+          <div className="card-action-reader">
+            <Avatar name={cardAction.reader.fullName} />
+            <div>
+              <strong>{cardAction.reader.fullName}</strong>
+              <small>{cardAction.reader.userCode} · {labelFor(types, cardAction.reader.userType)}{cardAction.reader.departmentName ? ` · ${cardAction.reader.departmentName}` : ""}</small>
+            </div>
+          </div>
+          {cardAction.lock ? (
+            <>
+              <Alert tone="warning" title="Bạn đọc sẽ không đăng nhập và giao dịch được">
+                Không thể mượn, gia hạn hay đặt trước tài liệu cho tới khi thẻ được mở khóa. Các lượt đang mượn vẫn giữ nguyên.
+              </Alert>
+              <SelectField disabled={saving} label="Lý do khóa thẻ" value={reason} onChange={(event) => setReason(event.target.value as keyof typeof reasons)}>
+                {Object.entries(reasons).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </SelectField>
+            </>
+          ) : (
+            <Alert tone="info" title="Bạn đọc sẽ dùng lại được thẻ ngay">
+              {cardAction.reader.lockReason ? <>Lý do khóa trước đó: {cardAction.reader.lockReason}.</> : "Không ghi nhận lý do khóa trước đó."}
+            </Alert>
+          )}
+          {actionError && <Alert tone="error">{actionError}</Alert>}
+        </div>}
         <div className="modal-actions">
           <Button variant="ghost" disabled={saving} onClick={() => setCardAction(undefined)}>Hủy</Button>
-          <Button variant={cardAction?.lock ? "danger" : "primary"} loading={saving} onClick={executeCardAction}>Xác nhận</Button>
+          <Button variant={cardAction?.lock ? "danger" : "primary"} loading={saving} onClick={executeCardAction}>{cardAction?.lock ? "Khóa thẻ" : "Mở khóa thẻ"}</Button>
         </div>
       </Modal>
     </div>

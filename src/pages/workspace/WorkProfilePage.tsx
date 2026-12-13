@@ -1,13 +1,59 @@
 import { useEffect, useState } from "react";
 import type * as React from "react";
-import { Avatar, Badge, Breadcrumb, Button, EmptyState, Field, Icon, LoadingState, Status, Toast } from "../../design-system";
-import { workProfileData } from "../../data/profiles";
+import { Alert, Avatar, Badge, Breadcrumb, Button, EmptyState, Field, Icon, LoadingState, Status, Toast } from "../../design-system";
 import { getAccessToken, getStoredUser } from "../../services/session";
 import { userService } from "../../services/user.service";
 import type { UserProfileResponse } from "../../types/api";
 
+const roleInfo = {
+  staff: {
+    title: "Thủ thư",
+    roleDescription: "Thực hiện nghiệp vụ tài liệu, lưu thông và hỗ trợ bạn đọc theo phạm vi được phân công.",
+  },
+  admin: {
+    title: "Quản trị viên",
+    roleDescription: "Quản lý cấu hình hệ thống, tài khoản nhân viên và quyền truy cập.",
+  },
+};
+
+function ChangePasswordForm() {
+  const [form, setForm] = useState({ current: "", next: "", confirm: "" });
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<{ tone: "error" | "success"; text: string } | null>(null);
+  const mismatch = form.confirm.length > 0 && form.next !== form.confirm;
+  const invalid = !form.current || form.next.length < 8 || form.next.length > 72 || form.next !== form.confirm;
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (invalid || saving) return;
+    setSaving(true);
+    setMessage(null);
+    try {
+      await userService.changeOwnPassword(form.current, form.next);
+      setForm({ current: "", next: "", confirm: "" });
+      setMessage({ tone: "success", text: "Đã đổi mật khẩu. Lần đăng nhập sau dùng mật khẩu mới." });
+    } catch (error) {
+      setMessage({ tone: "error", text: error instanceof Error && error.message ? error.message : "Không đổi được mật khẩu." });
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <form className="change-password-form" onSubmit={submit} noValidate>
+      <Field label="Mật khẩu hiện tại" type="password" autoComplete="current-password" disabled={saving}
+        value={form.current} onChange={(event) => setForm({ ...form, current: event.target.value })} />
+      <Field label="Mật khẩu mới" type="password" autoComplete="new-password" disabled={saving} hint="8–72 ký tự."
+        value={form.next} onChange={(event) => setForm({ ...form, next: event.target.value })} />
+      <Field label="Nhập lại mật khẩu mới" type="password" autoComplete="new-password" disabled={saving}
+        error={mismatch ? "Mật khẩu nhập lại không khớp." : undefined}
+        value={form.confirm} onChange={(event) => setForm({ ...form, confirm: event.target.value })} />
+      {message && <Alert tone={message.tone}>{message.text}</Alert>}
+      <Button type="submit" size="sm" loading={saving} disabled={invalid}>Đổi mật khẩu</Button>
+    </form>
+  );
+}
+
 export default function WorkProfilePage({ role }: { role: "staff" | "admin" }) {
-  const data = workProfileData[role];
+  const data = roleInfo[role];
   const [profile, setProfile] = useState<UserProfileResponse | null>(() => {
     const cached = getStoredUser();
     if (!cached) return null;
@@ -160,7 +206,7 @@ export default function WorkProfilePage({ role }: { role: "staff" | "admin" }) {
             </header>
             {(errors.phone || errors.address) && <div className="profile-form-alert"><Icon name="error" size={17} />Vui lòng kiểm tra lại thông tin đã nhập.</div>}
             <form className="profile-form" onSubmit={saveProfile}>
-              {saveError && <p role="alert">{saveError}</p>}
+              {saveError && <Alert tone="error">{saveError}</Alert>}
               <div className="profile-fields-grid">
                 <Field label="Họ và tên" value={displayName} readOnly hint="Thông tin này do hệ thống quản lý và không thể chỉnh sửa tại đây." />
                 <Field label="Mã nhân viên" value={displayEmployeeId} readOnly />
@@ -182,12 +228,8 @@ export default function WorkProfilePage({ role }: { role: "staff" | "admin" }) {
               <div><dt>Phương thức đăng nhập</dt><dd><Badge tone={isAdmin ? "info" : "brand"}>{"Tài khoản thư viện"}</Badge></dd></div>
               <div><dt>Email liên kết</dt><dd>{displayEmail}</dd></div>
               {!isAdmin && <div><dt>Mật khẩu</dt><dd><span className="masked-password" aria-label="Mật khẩu đã được ẩn">••••••••••••</span></dd></div>}
-              <div><dt>Lần đăng nhập thành công gần nhất</dt><dd>—</dd></div>
             </dl>
-            <div className="profile-login-action">
-              <span>Đổi mật khẩu chưa khả dụng tại đây.</span>
-              <p>{"Mật khẩu luôn được bảo mật."}</p>
-            </div>
+            <ChangePasswordForm />
           </section>
         </div>
 
@@ -197,23 +239,11 @@ export default function WorkProfilePage({ role }: { role: "staff" | "admin" }) {
             <dl className="reader-card-details">
               <div><dt>Tên tài khoản</dt><dd>{displayEmployeeId}</dd></div>
               <div><dt>Vai trò</dt><dd><Badge tone={isAdmin ? "info" : "brand"}>{data.title}</Badge></dd></div>
-              <div><dt>Trạng thái</dt><dd><Status tone="success">Đang hoạt động</Status></dd></div>
-              <div><dt>Ngày tạo tài khoản</dt><dd>—</dd></div>
-              <div><dt>Lần đăng nhập gần nhất</dt><dd>{data.lastLogin}</dd></div>
+              <div><dt>Trạng thái</dt><dd><Status tone={profile?.status === "LOCKED" ? "error" : "success"}>{profile?.status === "LOCKED" ? "Đã khóa" : "Đang hoạt động"}</Status></dd></div>
             </dl>
             <p className="work-role-description"><Icon name="info" size={15} />{data.roleDescription}</p>
           </section>
 
-          <section className="profile-card work-activity-card">
-            <header className="profile-card-heading"><div><span><Icon name="document" size={18} /></span><div><h2>{data.activityTitle}</h2><p>Tóm tắt các thao tác gần nhất.</p></div></div></header>
-            <p>Nhật ký hoạt động chưa được kết nối.</p>
-          </section>
-
-          <section className="profile-card account-status-card">
-            <span className="account-status-icon"><Icon name="success" size={23} /></span>
-            <p className="eyebrow">TRẠNG THÁI TÀI KHOẢN</p>
-            <h2>{profile.status === "ACTIVE" ? "Đang hoạt động" : profile.status || "Chưa xác định"}</h2>
-          </section>
         </aside>
       </div>
       {toast && <div className="toast-position"><Toast title="Cập nhật thành công" onClose={() => setToast(false)}>Thông tin cá nhân đã được cập nhật.</Toast></div>}

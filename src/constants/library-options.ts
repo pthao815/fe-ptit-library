@@ -15,7 +15,7 @@ export const contentFilterGroups = [
 
 export const reviewLabels = ["Rất không hài lòng", "Không hài lòng", "Bình thường", "Hài lòng", "Rất hài lòng"];
 
-export const libraryTabs = ["Đang mượn", "Lịch sử mượn", "Đặt trước", "Muốn đọc", "Đang đọc", "Đã đọc"];
+export const libraryTabs = ["Đang mượn", "Lịch sử mượn", "Đặt trước", "Muốn đọc"];
 
 export const circulationTabs = ["Cho mượn", "Nhận trả", "Gia hạn", "Tra cứu mượn trả"];
 

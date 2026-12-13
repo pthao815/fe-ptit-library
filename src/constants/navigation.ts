@@ -24,8 +24,9 @@ export const adminNavigation: Array<{ label: string; icon: NavIcon }> = [
   { label: "Bạn đọc", icon: "users" },
   { label: "Thông báo", icon: "bell" },
   { label: "Quản lý tài liệu", icon: "book" },
+  { label: "Tài khoản nhân viên", icon: "shield" },
+  { label: "Thống kê & báo cáo", icon: "chart" },
   { label: "Chính sách & Hình phạt", icon: "settings" },
-  { label: "Cấu hình tra cứu", icon: "search" },
 ];
 
 export const workspacePaths: Readonly<Record<string, string>> = {
@@ -41,5 +42,6 @@ export const workspacePaths: Readonly<Record<string, string>> = {
   "Chính sách mượn trả": "policies",
   "Loại hình phạt": "penalty-types",
   "Cấu hình tra cứu": "search-configs",
+  "Tài khoản nhân viên": "staff-accounts",
   "Thông tin cá nhân": "profile",
 };

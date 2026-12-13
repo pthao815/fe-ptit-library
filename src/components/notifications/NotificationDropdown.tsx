@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Badge, EmptyState, Icon, LoadingState } from "../../design-system";
-import type { LibraryNotification } from "../../data/notifications";
+import type { LibraryNotification } from "../../types/view-models";
 import { notificationService } from "../../services/analytics.service";
 import { getAccessToken } from "../../services/session";
 import { mapMessageQueueToNotification } from "../../utils/mappers";
@@ -108,7 +108,7 @@ export default function NotificationDropdown({
               navigate(`/reader/notifications/${item.id}`);
             }}
           >
-            <span className={`notification-type ${item.tone}`}><Icon name={item.icon} size={17} /></span>
+            <span className={`notification-type tone-${item.tone}`}><Icon name={item.icon} size={17} /></span>
             <span>
               <strong>{item.title}</strong>
               <small>{item.category} · {item.relativeTime}</small>

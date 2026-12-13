@@ -17,7 +17,7 @@ export type RequestContext = {
   onAuthError: (status: 401 | 403) => void
 }
 export type HttpRequest = {
-  method?: "GET" | "POST" | "PUT"
+  method?: "GET" | "POST" | "PUT" | "DELETE"
   body?: unknown
   signal?: AbortSignal
   context?: RequestContext
@@ -94,7 +94,9 @@ export function createHttpClient(
     }
     if (!response.ok || envelope.success === false) {
       throw new ApiError(
-        "Backend từ chối yêu cầu.",
+        typeof envelope.message === "string" && envelope.message.trim()
+          ? envelope.message
+          : "Backend từ chối yêu cầu.",
         response.status,
         envelope.data,
         typeof envelope.code === "number" ? envelope.code : undefined,

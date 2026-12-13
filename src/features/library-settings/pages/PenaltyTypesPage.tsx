@@ -1,14 +1,21 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Button, Toast } from "../../../design-system"
 import { settingsApi } from "../api"
 import type { PenaltyType } from "../model/settings.types.ts"
 import useSettingsCollection from "../hooks/useSettingsCollection"
 import SettingsPanel from "../components/SettingsPanel"
 import PenaltyTypeForm from "../components/PenaltyTypeForm"
+import ConfirmDeleteDialog from "../components/ConfirmDeleteDialog"
 export default function PenaltyTypesPage({ canWrite }: { canWrite: boolean }) {
   const collection = useSettingsCollection(settingsApi.listPenalties)
   const [editor, setEditor] = useState<{ penalty?: PenaltyType } | null>(null)
   const [notice, setNotice] = useState(false)
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(false), 4000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
+  const [deleting, setDeleting] = useState<PenaltyType | null>(null)
   return (
     <>
       <SettingsPanel
@@ -61,6 +68,14 @@ export default function PenaltyTypesPage({ canWrite }: { canWrite: boolean }) {
                       onClick={() => setEditor({ penalty })}
                     >
                       Chỉnh sửa
+                    </Button>{" "}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Xóa loại phạt ${penalty.code}`}
+                      onClick={() => setDeleting(penalty)}
+                    >
+                      Xóa
                     </Button>
                   </td>
                 )}
@@ -70,11 +85,22 @@ export default function PenaltyTypesPage({ canWrite }: { canWrite: boolean }) {
         </table>
       </SettingsPanel>
       {notice && (
-        <div className="configuration-notice">
+        <div className="toast-position">
           <Toast title="Cập nhật thành công" onClose={() => setNotice(false)}>
-            Backend đã xác nhận lưu thay đổi.
+            Đã lưu loại hình phạt.
           </Toast>
         </div>
+      )}
+      {deleting && (
+        <ConfirmDeleteDialog
+          title="Xóa loại hình phạt"
+          description={`Xóa loại phạt "${deleting.name}" (${deleting.code})? Loại phạt đã được dùng trong khoản phạt sẽ không xóa được, hãy sửa thay vì xóa.`}
+          onClose={() => setDeleting(null)}
+          onConfirm={async (signal) => {
+            await settingsApi.deletePenalty(deleting.id, signal)
+            collection.setData((items) => items.filter((item) => item.id !== deleting.id))
+          }}
+        />
       )}
       {editor && (
         <PenaltyTypeForm

@@ -11,7 +11,7 @@ import { getAccessToken, getStoredUser } from "../../../services/session";
 import type { Book } from "../../../types/library";
 import { mapDocumentSummaryToBook, mapMessageQueueToNotification, mapRecommendationToBook } from "../../../utils/mappers";
 import { notificationService } from "../../../services/analytics.service";
-import type { LibraryNotification } from "../../../data/notifications";
+import type { LibraryNotification } from "../../../types/view-models";
 
 const NOTICE_TONE: Record<LibraryNotification["tone"], string> = { warning: "notice-warning", success: "notice-success", brand: "" };
 

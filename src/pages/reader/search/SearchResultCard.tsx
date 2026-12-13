@@ -4,24 +4,6 @@ import { Badge, Button, Icon, Status } from "../../../design-system";
 import BookCover from "../../../components/books/BookCover";
 import { parseMarkedSnippet, type UnifiedSearchItem } from "./search-options";
 
-function HighlightText({ text, query }: { text: string; query: string }) {
-  const normalized = query.trim();
-  if (!normalized) return <>{text}</>;
-  const escaped = normalized.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const parts = text.split(new RegExp(`(${escaped})`, "gi"));
-  return (
-    <>
-      {parts.map((part, index) =>
-        part.toLowerCase() === normalized.toLowerCase() ? (
-          <mark key={`${part}-${index}`}>{part}</mark>
-        ) : (
-          part
-        ),
-      )}
-    </>
-  );
-}
-
 interface SearchResultCardProps {
   item: UnifiedSearchItem;
   query: string;
@@ -40,6 +22,8 @@ export default function SearchResultCard({
   const detailUrl = `/reader/book-detail?id=${encodeURIComponent(item.documentId)}`;
   const returnState = { state: { returnTo: location.pathname + location.search } };
   const snippetParts = item.mode === "smart" ? parseMarkedSnippet(item.snippet) : [];
+  const year = item.year && item.year !== "—" ? item.year : "";
+  const publisher = item.publisher && item.publisher !== "—" ? item.publisher : "";
 
   const handleCardClick = (event: MouseEvent<HTMLElement>) => {
     if ((event.target as HTMLElement).closest("button, a, input, select")) return;
@@ -58,8 +42,12 @@ export default function SearchResultCard({
           <div className="result-title-block">
             <div className="book-meta">
               <span>{item.docTypeLabel}</span>
-              <i />
-              <span>{item.year}</span>
+              {year && (
+                <>
+                  <i />
+                  <span>{year}</span>
+                </>
+              )}
               {item.languageLabel && (
                 <>
                   <i />
@@ -69,7 +57,7 @@ export default function SearchResultCard({
             </div>
             <h2>
               <Link to={detailUrl} state={returnState.state}>
-                <HighlightText text={item.title} query={query} />
+                {item.title}
               </Link>
             </h2>
             <p className="result-author">
@@ -118,16 +106,22 @@ export default function SearchResultCard({
           </div>
         ) : (
           <>
-            <div className="result-bibliography">
-              <span>
-                <small>Đơn vị phát hành</small>
-                <strong>{item.publisher || "—"}</strong>
-              </span>
-              <span>
-                <small>Năm xuất bản</small>
-                <strong>{item.year}</strong>
-              </span>
-            </div>
+            {(publisher || year) && (
+              <div className="result-bibliography">
+                {publisher && (
+                  <span>
+                    <small>Đơn vị phát hành</small>
+                    <strong>{publisher}</strong>
+                  </span>
+                )}
+                {year && (
+                  <span>
+                    <small>Năm xuất bản</small>
+                    <strong>{year}</strong>
+                  </span>
+                )}
+              </div>
+            )}
             <p className="result-description">{item.description || "Chưa có tóm tắt."}</p>
           </>
         )}

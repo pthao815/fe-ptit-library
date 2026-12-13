@@ -45,7 +45,7 @@ export default function PdfPageView({
     return () => observer.disconnect();
   }, [root]);
 
-  // Vẽ trang lên canvas theo mật độ điểm ảnh của màn hình; rời xa thì xoá canvas
+  // Vẽ trang lên canvas theo mật độ điểm ảnh của màn hình; rời xa thì xóa canvas
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;

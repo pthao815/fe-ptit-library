@@ -1,16 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import {
-  Badge,
-  Breadcrumb,
-  Button,
-  CustomSelect,
-  EmptyState,
-  Icon,
-  IconButton,
-  LoadingState,
-  Pagination,
-} from "../../../design-system";
+import { Alert, Badge, Breadcrumb, Button, CustomSelect, EmptyState, Icon, IconButton, LoadingState, Pagination } from "../../../design-system";
 import { catalogService } from "../../../services/catalog.service";
 import { searchService } from "../../../services/search.service";
 import { getAccessToken } from "../../../services/session";
@@ -408,7 +398,7 @@ function UnifiedBookSearch({
                     </>
                   ) : (
                     <>
-                      Tìm thấy <strong>{displayTotal} tài liệu phù hợp</strong> bằng{" "}
+                      Xếp hạng theo nội dung bằng{" "}
                       <span>
                         {formatSmartEngineBadge(smartMeta?.searchMode, smartMeta?.booleanQuery)}
                       </span>
@@ -416,13 +406,11 @@ function UnifiedBookSearch({
                   )
                 ) : (
                   <>
-                    Tìm thấy <strong>{displayTotal} tài liệu phù hợp</strong> trong phạm vi{" "}
-                    <span>Toàn bộ tài liệu</span>
+                    Tra cứu theo nhan đề, tác giả và từ khóa trong <span>toàn bộ kho tài liệu</span>
                   </>
                 )}
               </p>
             </div>
-            <Badge tone="brand">{displayTotal} KẾT QUẢ</Badge>
           </div>
 
           <div className="results-mode" role="tablist" aria-label="Chế độ tìm kiếm">
@@ -556,7 +544,7 @@ function UnifiedBookSearch({
             </div>
           )}
 
-          {actionError && <p role="alert">{actionError}</p>}
+          {actionError && <Alert tone="error">{actionError}</Alert>}
 
           {loadError ? (
             <EmptyState

@@ -1,4 +1,4 @@
-import { Button } from "../../../design-system"
+import { Alert, Button } from "../../../design-system"
 import useSettingsForm from "../hooks/useSettingsForm"
 import SettingsDialog from "./SettingsDialog"
 export default function ActivateSearchConfigDialog({
@@ -18,9 +18,7 @@ export default function ActivateSearchConfigDialog({
       onClose={onClose}
     >
       {form.message && (
-        <p className="configuration-form-error" role="alert">
-          {form.message}
-        </p>
+        <Alert tone="error" className="configuration-form-error">{form.message}</Alert>
       )}
       <p>
         Bạn muốn sử dụng cấu hình <strong>#{id}</strong> làm mặc định? Các cấu

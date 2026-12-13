@@ -97,7 +97,7 @@ export default function ReaderPortal({ path }: { path: string }) {
               event.preventDefault();
               const keyword = String(new FormData(event.currentTarget).get("keyword") ?? "").trim();
               navigate("/reader/search?" + new URLSearchParams({ q: keyword }));
-            }}><SearchInput name="keyword" className="reader-search" placeholder="Tìm tài liệu..." /></form>
+            }}><SearchInput shortcut name="keyword" className="reader-search" placeholder="Tìm tài liệu..." /></form>
             {isReader && <span className="notification">
               <IconButton label="Thông báo" icon="bell" onClick={() => setNotificationsOpen(!notificationsOpen)} />
               {hasUnreadNotifications && <i />}

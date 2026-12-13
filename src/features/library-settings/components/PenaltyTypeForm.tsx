@@ -1,5 +1,5 @@
 import { useRef } from "react"
-import { Button, Field } from "../../../design-system"
+import { Alert, Button, Field } from "../../../design-system"
 import type { PenaltyType } from "../model/settings.types.ts"
 import {
   emptyPenaltyDraft,
@@ -37,9 +37,7 @@ export default function PenaltyTypeForm({
       onClose={onClose}
     >
       {form.message && (
-        <p className="configuration-form-error" role="alert">
-          {form.message}
-        </p>
+        <Alert tone="error" className="configuration-form-error">{form.message}</Alert>
       )}
       <form
         ref={element}

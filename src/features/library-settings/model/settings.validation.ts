@@ -3,6 +3,14 @@ import { userTypeLabels } from "./settings.constants.ts"
 export type PolicyDraft = { [K in keyof Omit<Policy, "id">]: string }
 export type PenaltyDraft = { [K in keyof Omit<PenaltyType, "id">]: string }
 export type FieldErrors<T> = Partial<Record<keyof T, string>>
+export const emptyPolicyDraft: PolicyDraft = {
+  userType: "",
+  docType: "",
+  loanDays: "14",
+  maxLoans: "5",
+  maxRenewals: "2",
+  holdExpiryDays: "3",
+}
 export const emptyPenaltyDraft: PenaltyDraft = {
   code: "",
   name: "",
@@ -42,7 +50,7 @@ function integerError(
 export function validatePolicy(draft: PolicyDraft): FieldErrors<PolicyDraft> {
   const errors: FieldErrors<PolicyDraft> = {}
   if (!Object.prototype.hasOwnProperty.call(userTypeLabels, draft.userType))
-    errors.userType = "Vui lòng chọn loại độc giả."
+    errors.userType = "Vui lòng chọn loại bạn đọc."
   if (!draft.docType.trim()) errors.docType = "Vui lòng nhập mã loại tài liệu."
   for (const key of [
     "loanDays",

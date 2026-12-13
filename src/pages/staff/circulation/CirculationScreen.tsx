@@ -4,6 +4,7 @@ import {
   Badge,
   Breadcrumb,
   Button,
+  CustomSelect,
   EmptyState,
   Icon,
   IconButton,
@@ -111,6 +112,26 @@ function parseNonNegativeInt(raw: string): number {
   const parsed = Number(trimmed);
   if (!Number.isFinite(parsed) || parsed <= 0) return 0;
   return Math.round(parsed);
+}
+
+function formatVnd(value: number) {
+  return `${value.toLocaleString("vi-VN")}đ`;
+}
+
+function penaltyLabel(name: string) {
+  const stripped = name.replace(/^phạt\s+/i, "").trim();
+  return stripped ? stripped.charAt(0).toUpperCase() + stripped.slice(1) : name;
+}
+
+function digitsOnly(raw: string) {
+  return raw.replace(/\D/g, "").replace(/^0+(?=\d)/, "").slice(0, 10);
+}
+
+function customFaultIssue(fault: ReturnFaultEntry): string | null {
+  if (fault.kind !== "CUSTOM") return null;
+  if (parseNonNegativeInt(fault.customAmount) <= 0) return "Nhập số tiền lớn hơn 0";
+  if (!fault.note.trim()) return "Nhập lý do của khoản phạt";
+  return null;
 }
 
 function computeFaultAmount(fault: ReturnFaultEntry, penaltyTypes: PenaltyTypeResponse[]): number {
@@ -332,7 +353,7 @@ function LoanTransaction({
         <div className="transaction-panel-heading">
           <div>
             <h2>Danh sách cho mượn</h2>
-            <p>{String(items.length).padStart(2, "0")} tài liệu trong giao dịch</p>
+            <p>{String(items.length)} tài liệu trong giao dịch</p>
           </div>
           {items.length > 0 && <button type="button" onClick={onClear}>Xóa tất cả</button>}
         </div>
@@ -390,7 +411,7 @@ function LoanTransaction({
         <div className="transaction-footer">
           <div>
             <span>Tổng tài liệu</span>
-            <strong>{String(items.length).padStart(2, "0")} cuốn</strong>
+            <strong>{String(items.length)} cuốn</strong>
             {hasBlockingItems && <small>Bỏ các tài liệu không hợp lệ trước khi xác nhận</small>}
           </div>
           <Button icon="success" disabled={items.length === 0 || hasBlockingItems} onClick={onConfirm}>
@@ -425,6 +446,7 @@ function ReturnTransaction({
   onConfirm,
   payImmediately,
   onPayImmediatelyChange,
+  showFaultErrors,
   recentFines,
   onPayFine,
   payingFineId,
@@ -443,7 +465,7 @@ function ReturnTransaction({
   onToggleLoanSelection: (loan: CirculationHistoryItemDto) => void;
   onToggleSelectAllLoans: () => void;
   onUpdateReturnItem: (barcode: string, patch: Partial<ReturnQueueItem>) => void;
-  onAddFault: (barcode: string, kind: "PENALTY" | "CUSTOM") => void;
+  onAddFault: (barcode: string, kind: "PENALTY" | "CUSTOM", penaltyTypeId?: string) => void;
   onUpdateFault: (barcode: string, faultId: string, patch: Partial<ReturnFaultEntry>) => void;
   onRemoveFault: (barcode: string, faultId: string) => void;
   onRemoveReturnItem: (barcode: string) => void;
@@ -451,11 +473,33 @@ function ReturnTransaction({
   onConfirm: () => void;
   payImmediately: boolean;
   onPayImmediatelyChange: (val: boolean) => void;
+  showFaultErrors: boolean;
   recentFines: FineItemDto[];
   onPayFine: (fineId: number) => void;
   payingFineId: number | null;
 }) {
   const [barcodeInput, setBarcodeInput] = useState("");
+  const [fineMenuFor, setFineMenuFor] = useState<string | null>(null);
+  const [fineMenuPos, setFineMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const [noteOpenFor, setNoteOpenFor] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    if (!fineMenuFor) return;
+    const close = (event: MouseEvent) => {
+      if (!(event.target as Element | null)?.closest?.(".fine-add-menu-wrap")) setFineMenuFor(null);
+    };
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setFineMenuFor(null); };
+    const onScroll = () => setFineMenuFor(null);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onScroll);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", onScroll);
+    };
+  }, [fineMenuFor]);
   const overduePrice = getPenaltyPrice(penaltyTypes, "OVERDUE", 5000);
   const todayText = useMemo(() => formatViDate(new Date().toISOString()), []);
 
@@ -491,6 +535,9 @@ function ReturnTransaction({
       { overdue: 0, penalty: 0, custom: 0, total: 0 },
     );
   }, [returnItems, penaltyTypes]);
+
+  const overdueItemCount = returnItems.filter((item) => item.overdueDays > 0).length;
+  const faultCount = returnItems.reduce((n, item) => n + item.faults.length, 0);
 
   const handleScanAdd = async () => {
     const trimmed = barcodeInput.trim();
@@ -643,7 +690,11 @@ function ReturnTransaction({
             <h2>Danh sách nhận trả &amp; xử lý phạt</h2>
             <p>
               {returnItems.length > 0
-                ? `${String(returnItems.length).padStart(2, "0")} tài liệu sẵn sàng nhận trả · Nhấn “+ Thêm lỗi” (số lượng × đơn giá) hoặc “+ Phạt thêm” trên từng sách`
+                ? [
+                    `${returnItems.length} tài liệu`,
+                    overdueItemCount > 0 ? `${overdueItemCount} quá hạn` : "",
+                    faultCount > 0 ? `${faultCount} khoản phạt khác` : "",
+                  ].filter(Boolean).join(" · ")
                 : "Chưa chọn tài liệu nào để nhận trả"}
             </p>
           </div>
@@ -679,7 +730,8 @@ function ReturnTransaction({
                 <tbody>
                   {returnItems.map((item) => {
                     const breakdown = estimateReturnItemFines(item, penaltyTypes);
-                    const hasSubPanel = item.overdueDays > 0 || item.faults.length > 0 || item.returnNote.length > 0;
+                    const noteOpen = noteOpenFor.has(item.barcode) || item.returnNote.length > 0;
+                    const hasSubPanel = item.overdueDays > 0 || item.faults.length > 0 || noteOpen;
                     return (
                       <Fragment key={item.barcode}>
                         <tr className={hasSubPanel ? "return-book-row has-subrow" : "return-book-row"}>
@@ -689,9 +741,9 @@ function ReturnTransaction({
                               <div>
                                 <div className="return-queue-badges">
                                   {item.overdueDays > 0 ? (
-                                    <Badge tone="error">{`QUÁ HẠN ${item.overdueDays} NGÀY`}</Badge>
+                                    <Badge tone="error">{`Quá hạn ${item.overdueDays} ngày`}</Badge>
                                   ) : (
-                                    <Badge tone="success">TRONG HẠN</Badge>
+                                    <Badge tone="success">Trong hạn</Badge>
                                   )}
                                   <code>{item.barcode}</code>
                                 </div>
@@ -710,30 +762,75 @@ function ReturnTransaction({
                             </div>
                           </td>
                           <td>
-                            <strong className={breakdown.total > 0 ? "reader-debt" : undefined}>
-                              {`${breakdown.total.toLocaleString("vi-VN")}đ`}
+                            <strong className={breakdown.total > 0 ? "reader-debt" : "return-no-fine"}>
+                              {formatVnd(breakdown.total)}
                             </strong>
                           </td>
                           <td>
                             <div className="return-row-actions">
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="secondary"
-                                icon="plus"
-                                disabled={selectablePenalties.length === 0}
-                                onClick={() => onAddFault(item.barcode, "PENALTY")}
-                              >
-                                Thêm lỗi
-                              </Button>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => onAddFault(item.barcode, "CUSTOM")}
-                              >
-                                + Phạt thêm
-                              </Button>
+                              <div className="fine-add-menu-wrap">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  icon="plus"
+                                  aria-haspopup="menu"
+                                  aria-expanded={fineMenuFor === item.barcode}
+                                  onClick={(event) => {
+                                    const rect = event.currentTarget.getBoundingClientRect();
+                                    const menuWidth = 300;
+                                    const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8));
+                                    const spaceBelow = window.innerHeight - rect.bottom;
+                                    const top = spaceBelow > 260 ? rect.bottom + 6 : Math.max(8, rect.top - 6 - 240);
+                                    setFineMenuPos({ top, left });
+                                    setFineMenuFor((cur) => (cur === item.barcode ? null : item.barcode));
+                                  }}
+                                >
+                                  Thêm khoản phạt
+                                </Button>
+                                {fineMenuFor === item.barcode && (
+                                  <div className="fine-add-menu" role="menu" style={fineMenuPos ?? undefined}>
+                                    <small>Theo bảng giá</small>
+                                    {selectablePenalties.length === 0 && <span className="fine-add-empty">Chưa cấu hình loại phạt</span>}
+                                    {selectablePenalties.map((pt) => (
+                                      <button
+                                        key={pt.id}
+                                        type="button"
+                                        role="menuitem"
+                                        onClick={() => {
+                                          onAddFault(item.barcode, "PENALTY", String(pt.id));
+                                          setFineMenuFor(null);
+                                        }}
+                                      >
+                                        <span>{penaltyLabel(pt.name)}</span>
+                                        <em>{`${formatVnd(pt.unitPrice)}/${pt.unitName || "lần"}`}</em>
+                                      </button>
+                                    ))}
+                                    <hr />
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => {
+                                        onAddFault(item.barcode, "CUSTOM");
+                                        setFineMenuFor(null);
+                                      }}
+                                    >
+                                      <span>Khoản khác</span>
+                                      <em>Tự nhập số tiền</em>
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                              {!noteOpen && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => setNoteOpenFor((prev) => new Set(prev).add(item.barcode))}
+                                >
+                                  Ghi chú
+                                </Button>
+                              )}
                               <IconButton
                                 label={`Bỏ ${item.documentTitle} khỏi danh sách trả`}
                                 icon="close"
@@ -743,147 +840,152 @@ function ReturnTransaction({
                           </td>
                         </tr>
 
-                        <tr className="return-faults-subrow">
-                          <td colSpan={5}>
-                            <div className="return-faults-box">
-                              {item.overdueDays > 0 && (
-                                <div className="return-fault-entry auto-overdue">
-                                  <div className="fault-entry-label">
-                                    <Badge tone="error">Quá hạn (Tự động)</Badge>
-                                    <span>Trả sách quá hạn {item.overdueDays} ngày</span>
+                        {hasSubPanel && (
+                          <tr className="return-faults-subrow">
+                            <td colSpan={5}>
+                              <div className="return-faults-box">
+                                {item.overdueDays > 0 && (
+                                  <div className="fine-line is-auto">
+                                    <div className="fine-line-type">
+                                      <strong>Trả quá hạn</strong>
+                                      <small>Tự động tính</small>
+                                    </div>
+                                    <div className="fine-line-detail">
+                                      <span className="fine-line-text">{`Hạn trả ${formatViDate(item.dueDate)}, trễ ${item.overdueDays} ngày`}</span>
+                                    </div>
+                                    <div className="fine-line-calc">
+                                      {`${formatVnd(overduePrice)} × ${item.overdueDays} ngày`}
+                                    </div>
+                                    <strong className="fine-line-total">{formatVnd(item.estimatedOverdueFine)}</strong>
+                                    <span />
                                   </div>
-                                  <span className="fault-unit-price">
-                                    {`${overduePrice.toLocaleString("vi-VN")}đ / Ngày`}
-                                  </span>
-                                  <span className="fault-qty-readonly">{`× ${item.overdueDays}`}</span>
-                                  <strong className="fault-line-total reader-debt">
-                                    {`${item.estimatedOverdueFine.toLocaleString("vi-VN")}đ`}
-                                  </strong>
-                                  <span />
-                                </div>
-                              )}
+                                )}
 
-                              {item.faults.map((fault) => {
-                                const lineTotal = computeFaultAmount(fault, penaltyTypes);
-                                if (fault.kind === "PENALTY") {
-                                  const selectedPt = penaltyTypes.find(
-                                    (pt) => String(pt.id) === fault.penaltyTypeId,
-                                  );
-                                  const unitPrice = selectedPt?.unitPrice ?? 0;
-                                  const unitName = selectedPt?.unitName || "Đơn vị";
+                                {item.faults.map((fault) => {
+                                  const lineTotal = computeFaultAmount(fault, penaltyTypes);
+                                  if (fault.kind === "PENALTY") {
+                                    const selectedPt = penaltyTypes.find((pt) => String(pt.id) === fault.penaltyTypeId);
+                                    const unitPrice = selectedPt?.unitPrice ?? 0;
+                                    const unitName = (selectedPt?.unitName || "lần").toLowerCase();
+                                    return (
+                                      <div key={fault.id} className="fine-line">
+                                        <div className="fine-line-type">
+                                          <CustomSelect
+                                            aria-label="Loại vi phạm"
+                                            value={fault.penaltyTypeId}
+                                            onChange={(event) =>
+                                              onUpdateFault(item.barcode, fault.id, { penaltyTypeId: event.target.value })
+                                            }
+                                          >
+                                            {selectablePenalties.map((pt) => (
+                                              <option key={pt.id} value={String(pt.id)}>{penaltyLabel(pt.name)}</option>
+                                            ))}
+                                          </CustomSelect>
+                                        </div>
+                                        <div className="fine-line-detail">
+                                          <input
+                                            type="text"
+                                            className="fine-input"
+                                            value={fault.note}
+                                            onChange={(event) => onUpdateFault(item.barcode, fault.id, { note: event.target.value })}
+                                            placeholder="Mô tả tình trạng (tùy chọn)"
+                                            aria-label="Mô tả tình trạng"
+                                          />
+                                        </div>
+                                        <div className="fine-line-calc">
+                                          <span>{`${formatVnd(unitPrice)} ×`}</span>
+                                          <input
+                                            type="number"
+                                            className="fine-input fine-qty"
+                                            min={1}
+                                            step={1}
+                                            value={fault.quantity}
+                                            aria-label="Số lượng"
+                                            onChange={(event) => {
+                                              const parsed = Math.max(1, Math.floor(Number(event.target.value) || 1));
+                                              onUpdateFault(item.barcode, fault.id, { quantity: parsed });
+                                            }}
+                                          />
+                                          <span>{unitName}</span>
+                                        </div>
+                                        <strong className="fine-line-total">{formatVnd(lineTotal)}</strong>
+                                        <IconButton label="Xóa khoản phạt" icon="close" onClick={() => onRemoveFault(item.barcode, fault.id)} />
+                                      </div>
+                                    );
+                                  }
+
+                                  const issue = customFaultIssue(fault);
+                                  const amountInvalid = showFaultErrors && parseNonNegativeInt(fault.customAmount) <= 0;
+                                  const noteInvalid = showFaultErrors && !fault.note.trim();
                                   return (
-                                    <div key={fault.id} className="return-fault-entry">
-                                      <select
-                                        className="fault-select"
-                                        aria-label="Chọn loại lỗi"
-                                        value={fault.penaltyTypeId}
-                                        onChange={(event) =>
-                                          onUpdateFault(item.barcode, fault.id, {
-                                            penaltyTypeId: event.target.value,
-                                          })
-                                        }
-                                      >
-                                        {selectablePenalties.map((pt) => (
-                                          <option key={pt.id} value={String(pt.id)}>
-                                            {`${pt.name} (${pt.unitPrice.toLocaleString("vi-VN")}đ/${pt.unitName})`}
-                                          </option>
-                                        ))}
-                                      </select>
-
-                                      <span className="fault-unit-price">
-                                        {`${unitPrice.toLocaleString("vi-VN")}đ / ${unitName}`}
-                                      </span>
-
-                                      <label className="fault-qty-input">
-                                        <span>SL</span>
-                                        <input
-                                          type="number"
-                                          min={1}
-                                          step={1}
-                                          value={fault.quantity}
-                                          onChange={(event) => {
-                                            const parsed = Math.max(1, Math.floor(Number(event.target.value) || 1));
-                                            onUpdateFault(item.barcode, fault.id, { quantity: parsed });
-                                          }}
-                                        />
-                                      </label>
-
-                                      <input
-                                        type="text"
-                                        className="fault-note-input"
-                                        value={fault.note}
-                                        onChange={(event) =>
-                                          onUpdateFault(item.barcode, fault.id, { note: event.target.value })
-                                        }
-                                        placeholder="Ghi chú chi tiết lỗi (tùy chọn)..."
-                                      />
-
-                                      <strong className="fault-line-total reader-debt">
-                                        {`${lineTotal.toLocaleString("vi-VN")}đ`}
-                                      </strong>
-
-                                      <IconButton
-                                        label="Xóa lỗi"
-                                        icon="close"
-                                        onClick={() => onRemoveFault(item.barcode, fault.id)}
-                                      />
+                                    <div key={fault.id} className="fine-line-group">
+                                      <div className="fine-line">
+                                        <div className="fine-line-type">
+                                          <strong>Khoản khác</strong>
+                                          <small>Tự nhập</small>
+                                        </div>
+                                        <div className="fine-line-detail">
+                                          <input
+                                            type="text"
+                                            className={noteInvalid ? "fine-input is-invalid" : "fine-input"}
+                                            value={fault.note}
+                                            onChange={(event) => onUpdateFault(item.barcode, fault.id, { note: event.target.value })}
+                                            placeholder="Lý do (bắt buộc), ví dụ: làm bẩn bìa"
+                                            aria-label="Lý do khoản phạt"
+                                            aria-invalid={noteInvalid}
+                                          />
+                                        </div>
+                                        <div className="fine-line-calc">
+                                          <label className={amountInvalid ? "fine-money is-invalid" : "fine-money"}>
+                                            <input
+                                              type="text"
+                                              inputMode="numeric"
+                                              value={fault.customAmount ? Number(fault.customAmount).toLocaleString("vi-VN") : ""}
+                                              onChange={(event) =>
+                                                onUpdateFault(item.barcode, fault.id, { customAmount: digitsOnly(event.target.value) })
+                                              }
+                                              placeholder="0"
+                                              aria-label="Số tiền"
+                                              aria-invalid={amountInvalid}
+                                            />
+                                            <span>đ</span>
+                                          </label>
+                                        </div>
+                                        <strong className="fine-line-total">{formatVnd(lineTotal)}</strong>
+                                        <IconButton label="Xóa khoản phạt" icon="close" onClick={() => onRemoveFault(item.barcode, fault.id)} />
+                                      </div>
+                                      {showFaultErrors && issue && <p className="fine-line-error">{issue}</p>}
                                     </div>
                                   );
-                                }
+                                })}
 
-                                return (
-                                  <div key={fault.id} className="return-fault-entry custom-fine-entry">
-                                    <Badge tone="warning">Phạt thêm</Badge>
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      step={1000}
-                                      className="fault-amount-input"
-                                      value={fault.customAmount}
-                                      onChange={(event) =>
-                                        onUpdateFault(item.barcode, fault.id, {
-                                          customAmount: event.target.value,
-                                        })
-                                      }
-                                      placeholder="Số tiền (VNĐ)"
-                                      aria-label="Số tiền phạt thêm"
-                                    />
+                                {noteOpen && (
+                                  <div className="return-subrow-note">
                                     <input
                                       type="text"
-                                      className="fault-note-input"
-                                      value={fault.note}
-                                      onChange={(event) =>
-                                        onUpdateFault(item.barcode, fault.id, { note: event.target.value })
-                                      }
-                                      placeholder="Nhập lý do phạt thêm (VD: Làm bẩn bìa, mất tem...)"
-                                      aria-label="Lý do phạt thêm"
+                                      value={item.returnNote}
+                                      onChange={(event) => onUpdateReturnItem(item.barcode, { returnNote: event.target.value })}
+                                      placeholder="Ghi chú khi nhận trả (tùy chọn)"
+                                      aria-label={`Ghi chú nhận trả cho ${item.documentTitle}`}
                                     />
-                                    <strong className="fault-line-total reader-debt">
-                                      {`${lineTotal.toLocaleString("vi-VN")}đ`}
-                                    </strong>
                                     <IconButton
-                                      label="Xóa khoản phạt thêm"
+                                      label="Xóa ghi chú"
                                       icon="close"
-                                      onClick={() => onRemoveFault(item.barcode, fault.id)}
+                                      onClick={() => {
+                                        onUpdateReturnItem(item.barcode, { returnNote: "" });
+                                        setNoteOpenFor((prev) => {
+                                          const next = new Set(prev);
+                                          next.delete(item.barcode);
+                                          return next;
+                                        });
+                                      }}
                                     />
                                   </div>
-                                );
-                              })}
-
-                              <div className="return-subrow-note">
-                                <input
-                                  type="text"
-                                  value={item.returnNote}
-                                  onChange={(event) =>
-                                    onUpdateReturnItem(item.barcode, { returnNote: event.target.value })
-                                  }
-                                  placeholder="Ghi chú chung khi nhận trả sách (tùy chọn)..."
-                                  aria-label={`Ghi chú nhận trả cho ${item.documentTitle}`}
-                                />
+                                )}
                               </div>
-                            </div>
-                          </td>
-                        </tr>
+                            </td>
+                          </tr>
+                        )}
                       </Fragment>
                     );
                   })}
@@ -891,27 +993,33 @@ function ReturnTransaction({
               </table>
             </div>
 
-            <div className="return-debt-summary">
-              <div>
-                <Icon name="error" />
-                <span>
-                  <strong>Tổng công nợ dự kiến cho {returnItems.length} tài liệu</strong>
-                  <small>
-                    {`Quá hạn: ${totals.overdue.toLocaleString("vi-VN")}đ · Lỗi vi phạm: ${totals.penalty.toLocaleString("vi-VN")}đ · Phạt thêm: ${totals.custom.toLocaleString("vi-VN")}đ`}
-                  </small>
-                </span>
+            <div className={totals.total > 0 ? "return-debt-summary has-debt" : "return-debt-summary"}>
+              <div className="return-debt-lines">
+                <strong>{totals.total > 0 ? "Tổng tiền phạt phát sinh" : "Không phát sinh tiền phạt"}</strong>
+                {totals.total > 0 && (
+                  <ul>
+                    {totals.overdue > 0 && <li><span>Trả quá hạn</span><b>{formatVnd(totals.overdue)}</b></li>}
+                    {totals.penalty > 0 && <li><span>Vi phạm theo bảng giá</span><b>{formatVnd(totals.penalty)}</b></li>}
+                    {totals.custom > 0 && <li><span>Khoản khác</span><b>{formatVnd(totals.custom)}</b></li>}
+                  </ul>
+                )}
               </div>
-              <strong>{`${totals.total.toLocaleString("vi-VN")}đ`}</strong>
+              <strong>{formatVnd(totals.total)}</strong>
             </div>
 
-            <label className="staff-checkbox">
-              <input
-                type="checkbox"
-                checked={payImmediately}
-                onChange={(event) => onPayImmediatelyChange(event.target.checked)}
-              />
-              <span>Bạn đọc thanh toán toàn bộ công nợ phát sinh ngay tại quầy</span>
-            </label>
+            {totals.total > 0 && (
+              <label className="staff-checkbox return-pay-now">
+                <input
+                  type="checkbox"
+                  checked={payImmediately}
+                  onChange={(event) => onPayImmediatelyChange(event.target.checked)}
+                />
+                <span>
+                  {`Bạn đọc đã nộp ${formatVnd(totals.total)} tại quầy`}
+                  <small>Không tích: khoản phạt được ghi nợ vào tài khoản bạn đọc.</small>
+                </span>
+              </label>
+            )}
 
             <div className="return-actions">
               <Button variant="ghost" onClick={onClearReturnItems}>Bỏ chọn tất cả</Button>
@@ -985,7 +1093,8 @@ export default function CirculationScreen() {
   const [returnItems, setReturnItems] = useState<ReturnQueueItem[]>([]);
   const [addingReturnBarcode, setAddingReturnBarcode] = useState(false);
   const [returnScanError, setReturnScanError] = useState<string | null>(null);
-  const [payImmediately, setPayImmediately] = useState(true);
+  const [payImmediately, setPayImmediately] = useState(false);
+  const [showFaultErrors, setShowFaultErrors] = useState(false);
   const [recentFines, setRecentFines] = useState<FineItemDto[]>([]);
   const [payingFineId, setPayingFineId] = useState<number | null>(null);
 
@@ -1294,9 +1403,9 @@ export default function CirculationScreen() {
     );
   };
 
-  const handleAddFault = (barcode: string, kind: "PENALTY" | "CUSTOM") => {
-    const defaultPenaltyId = kind === "PENALTY" && selectablePenalties.length > 0
-      ? String(selectablePenalties[0].id)
+  const handleAddFault = (barcode: string, kind: "PENALTY" | "CUSTOM", penaltyTypeId?: string) => {
+    const defaultPenaltyId = kind === "PENALTY"
+      ? penaltyTypeId ?? (selectablePenalties.length > 0 ? String(selectablePenalties[0].id) : "")
       : "";
     const nextEntry: ReturnFaultEntry = {
       id: `fault-${++faultIdSeq.current}`,
@@ -1361,20 +1470,31 @@ export default function CirculationScreen() {
   const validateReturnItemsBeforeConfirm = (): boolean => {
     for (const item of returnItems) {
       for (const fault of item.faults) {
-        if (fault.kind === "CUSTOM") {
-          const amount = parseNonNegativeInt(fault.customAmount);
-          if (amount > 0 && !fault.note.trim()) {
-            setToast({
-              tone: "warning",
-              text: `Vui lòng nhập lý do phạt thêm cho tài liệu "${item.documentTitle}".`,
-            });
-            return false;
-          }
+        const issue = customFaultIssue(fault);
+        if (issue) {
+          setShowFaultErrors(true);
+          setToast({
+            tone: "warning",
+            text: `"${item.documentTitle}": ${issue.toLowerCase()} cho khoản phạt tự nhập.`,
+          });
+          return false;
         }
       }
     }
     return true;
   };
+
+  const returnFineTotal = returnItems.reduce(
+    (sum, item) => sum + estimateReturnItemFines(item, penaltyTypes).total,
+    0,
+  );
+
+  useEffect(() => {
+    if (returnItems.length === 0) {
+      setShowFaultErrors(false);
+      setPayImmediately(false);
+    }
+  }, [returnItems.length]);
 
   const actionLabel =
     confirmation === "loan"
@@ -1550,7 +1670,7 @@ export default function CirculationScreen() {
           <h1>Lưu thông tài liệu</h1>
           <p>Cho mượn, nhận trả theo danh mục lỗi phạt, gia hạn và tra cứu lượt lưu thông.</p>
         </div>
-        <Badge tone="success"><Status tone="success">Quầy 01 đang hoạt động</Status></Badge>
+
       </div>
 
       <div className="circulation-tabs" role="tablist">
@@ -1672,6 +1792,7 @@ export default function CirculationScreen() {
             }}
             payImmediately={payImmediately}
             onPayImmediatelyChange={setPayImmediately}
+            showFaultErrors={showFaultErrors}
             recentFines={recentFines}
             onPayFine={handlePayFine}
             payingFineId={payingFineId}
@@ -1832,16 +1953,20 @@ export default function CirculationScreen() {
           <div>
             <strong>
               {confirmation === "loan"
-                ? `Cho mượn ${String(loanItems.length).padStart(2, "0")} tài liệu cho ${currentReader?.fullName ?? ""}?`
+                ? `Cho mượn ${String(loanItems.length)} tài liệu cho ${currentReader?.fullName ?? ""}?`
                 : confirmation === "return"
-                  ? `Nhận trả ${String(returnItems.length).padStart(2, "0")} tài liệu đã chọn?`
+                  ? `Nhận trả ${String(returnItems.length)} tài liệu đã chọn?`
                   : renewTargetTitle
                     ? `Gia hạn "${renewTargetTitle}" (${renewBarcode})?`
                     : `Gia hạn tài liệu mã ${renewBarcode}?`}
             </strong>
             <p>
               {confirmation === "return"
-                ? `Các khoản phạt quá hạn, lỗi vi phạm và phạt thêm sẽ được ghi nhận vào hệ thống${payImmediately ? " và tự động đánh dấu đã thu tại quầy." : "."}`
+                ? returnFineTotal > 0
+                  ? payImmediately
+                    ? `Thu ${returnFineTotal.toLocaleString("vi-VN")}đ tại quầy và ghi nhận đã thanh toán.`
+                    : `Ghi nợ ${returnFineTotal.toLocaleString("vi-VN")}đ vào tài khoản bạn đọc (chưa thu tiền).`
+                  : "Không phát sinh tiền phạt."
                 : "Kiểm tra mã cá biệt và thông tin bạn đọc trước khi xác nhận."}
             </p>
           </div>

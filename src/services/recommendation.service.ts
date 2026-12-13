@@ -1,4 +1,5 @@
 import type {
+  EaseRebuildResponse,
   RecommendationItemDto,
   SimilarDocumentDto,
   SimilarRebuildResponse,
@@ -28,5 +29,9 @@ export const recommendationService = {
 
   rebuildSimilarBooks(): Promise<SimilarRebuildResponse> {
     return http.post<SimilarRebuildResponse>("/api/recommendations/similar/rebuild");
+  },
+
+  rebuildPersonalized(): Promise<EaseRebuildResponse> {
+    return http.post<EaseRebuildResponse>("/api/recommendations/me/rebuild");
   },
 };

@@ -16,6 +16,12 @@ test("catalog remains public and private portals require their matching role", (
   assert.equal(routeAccess("/admin/notifications", "ADMIN"), "allowed");
   assert.equal(routeAccess("/admin/notifications", "LIBRARIAN"), "forbidden");
   assert.equal(routeAccess("/admin/notifications", "READER"), "forbidden");
+  assert.equal(routeAccess("/admin/staff-accounts", "ADMIN"), "allowed");
+  assert.equal(routeAccess("/admin/staff-accounts", "LIBRARIAN"), "forbidden");
+  assert.equal(routeAccess("/staff/staff-accounts", "LIBRARIAN"), "missing");
+  assert.equal(routeAccess("/admin/reports", "ADMIN"), "allowed");
+  assert.equal(routeAccess("/staff/reports", "LIBRARIAN"), "allowed");
+  assert.equal(routeAccess("/admin/circulation", "ADMIN"), "missing");
   assert.equal(routeAccess("/staff/notifications", "LIBRARIAN"), "allowed");
   assert.equal(routeAccess("/staff/notifications", "ADMIN"), "forbidden");
   assert.equal(routeAccess("/staff/notifications", "READER"), "forbidden");

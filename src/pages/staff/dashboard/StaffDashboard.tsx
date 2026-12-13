@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Badge, Breadcrumb, Button, EmptyState, Icon, IconButton, LoadingState, Rating, Status } from "../../../design-system";
-import { staffSummary } from "../../../data/dashboard";
+import { Alert, Badge, Breadcrumb, Button, EmptyState, Icon, IconButton, LoadingState, Rating, Status } from "../../../design-system";
 import { analyticsService } from "../../../services/analytics.service";
 import { getAccessToken } from "../../../services/session";
 import type {
@@ -12,6 +11,16 @@ import type {
   PopularDocumentDto,
 } from "../../../types/api";
 import { formatDateTimeVi } from "../../../utils/mappers";
+
+// Nhãn, icon của các ô số liệu; giá trị lấy từ API thống kê
+const staffSummary = [
+  { label: "Tổng số tài liệu", icon: "book" as const, tone: "brand" },
+  { label: "Đang mượn", icon: "circulation" as const, tone: "info" },
+  { label: "Quá hạn", icon: "error" as const, tone: "error" },
+  { label: "Đặt trước", icon: "bookmark" as const, tone: "warning" },
+  { label: "Bạn đọc hoạt động", icon: "users" as const, tone: "success" },
+  { label: "Tài liệu số", icon: "document" as const, tone: "neutral" },
+];
 
 const DATE_RANGE_PERIODS: Record<string, AnalyticsPeriod> = {
   "Hôm nay": "TODAY",
@@ -207,10 +216,10 @@ export default function StaffDashboard() {
       </div>
 
       {loadError && (
-        <div role="alert" style={{ marginTop: 14, display: "flex", alignItems: "center", gap: 12 }}>
-          <span>{loadError}</span>
-          <Button variant="secondary" size="sm" onClick={() => setRevision((v) => v + 1)}>Thử lại</Button>
-        </div>
+        <Alert tone="error" title="Không tải được số liệu" className="page-alert-top"
+          action={<Button variant="secondary" size="sm" onClick={() => setRevision((v) => v + 1)}>Thử lại</Button>}>
+          {loadError}
+        </Alert>
       )}
 
       <section className="staff-summary-grid" aria-label="Chỉ số vận hành">
@@ -283,7 +292,7 @@ export default function StaffDashboard() {
               <span className="alert-icon error"><Icon name="document" /></span>
               <div>
                 <strong>Tiến trình xử lý lỗi</strong>
-                <p>{failedDigitalJobs} tác vụ nền ở trạng thái FAILED</p>
+                <p>{failedDigitalJobs} tác vụ xử lý tài liệu số bị lỗi</p>
               </div>
               <b>{failedDigitalJobs}</b>
               <Icon name="chevron-right" size={15} />

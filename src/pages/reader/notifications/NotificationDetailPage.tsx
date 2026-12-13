@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Badge, Breadcrumb, Button, EmptyState, LoadingState, Pagination } from "../../../design-system";
+import { Breadcrumb, Button, EmptyState, Icon, LoadingState, Pagination } from "../../../design-system";
 import { notificationService } from "../../../services/analytics.service";
 import type { MessageQueueDto, PageResponse } from "../../../types/api";
 import { mapMessageQueueToNotification } from "../../../utils/mappers";
@@ -158,19 +158,20 @@ export default function NotificationDetailPage({ notificationId }: { notificatio
           />
         )
       ) : items.length ? (
-        <ul className="notification-list-simple">
+        <ul className="notification-feed">
           {items.map((item) => (
             <li key={item.id} className={item.unread ? "unread" : ""}>
               <Link to={item.id + "?page=" + page}>
-                <div className="notification-list-meta">
-                  <div>
-                    <strong>{item.title}</strong> · <time>{item.sentAt}</time>
+                <span className={`notification-feed-icon tone-${item.tone}`}><Icon name={item.icon} size={18} /></span>
+                <div className="notification-feed-body">
+                  <div className="notification-feed-top">
+                    <span className="notification-feed-category">{item.category}</span>
+                    <time>{item.sentAt}</time>
                   </div>
-                  <Badge tone={item.unread ? "brand" : "neutral"}>
-                    {item.unread ? "Chưa đọc" : "Đã đọc"}
-                  </Badge>
+                  <strong>{item.unread && <span className="notification-unread-dot" aria-label="Chưa đọc" />}{item.title}</strong>
+                  <p>{item.intro}</p>
                 </div>
-                <p>{item.intro}</p>
+                <Icon name="chevron-right" size={16} />
               </Link>
             </li>
           ))}

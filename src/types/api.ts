@@ -86,6 +86,7 @@ export interface UserProfileResponse {
   departmentName?: string;
   enrollmentYear?: number;
   status: string;
+  lockReason?: string;
   cardExpiry?: string;
   debt?: number;
 }
@@ -123,6 +124,7 @@ export interface DocumentSummaryDto {
   abstractText?: string;
   docType?: string;
   publicationYear?: number;
+  publisher?: string;
   totalPhysicalCopies: number;
   availablePhysicalCopies: number;
   totalBorrowableCopies?: number;
@@ -707,9 +709,20 @@ export interface SimilarDocumentDto {
 }
 
 export interface SimilarRebuildResponse {
-  status?: string;
-  processedDocuments?: number;
-  message?: string;
+  modelVersion: string;
+  documentsProcessed: number;
+  pairsSaved: number;
+  durationMs: number;
+}
+
+export interface EaseRebuildResponse {
+  modelVersion: string;
+  regLambda: number;
+  usersCount: number;
+  documentsCount: number;
+  positivePairs: number;
+  cachedRows: number;
+  durationMs: number;
 }
 
 // --- Module 6, 7 & 8: Analytics, Notifications & Admin Config ---

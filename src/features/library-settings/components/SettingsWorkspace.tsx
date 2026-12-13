@@ -1,8 +1,7 @@
 import { useSyncExternalStore } from "react"
 import { NavLink } from "react-router-dom"
-import { Badge, Icon } from "../../../design-system"
+import { Badge } from "../../../design-system"
 import { authSession } from "../../../shared/auth/auth-session.ts"
-import DevelopmentAccessPanel from "../devtools/DevelopmentAccessPanel"
 import LoanPoliciesPage from "../pages/LoanPoliciesPage"
 import PenaltyTypesPage from "../pages/PenaltyTypesPage"
 import SearchConfigsPage from "../pages/SearchConfigsPage"
@@ -16,7 +15,7 @@ const titles = {
 }
 const descriptions = {
   policies:
-    "Thiết lập hạn mức và thời gian sử dụng tài liệu theo từng nhóm độc giả.",
+    "Thiết lập hạn mức và thời gian sử dụng tài liệu theo từng nhóm bạn đọc.",
   "penalty-types": "Quản lý danh mục vi phạm, đơn vị tính và mức phí áp dụng.",
   "search-configs":
     "Xem cấu hình bóc tách dữ liệu và lựa chọn cấu hình tìm kiếm mặc định.",
@@ -40,7 +39,6 @@ export default function SettingsWorkspace({
   const canWrite = session?.role === "ADMIN" && portal === "admin"
   return (
     <>
-      <DevelopmentAccessPanel />
       {!allowed ? (
         <div className="configuration-page">
           <h1>{session ? "Không có quyền truy cập" : "Cần phiên đăng nhập"}</h1>
@@ -76,13 +74,6 @@ export default function SettingsWorkspace({
               </NavLink>
             ))}
           </nav>
-          <div className="configuration-note">
-            <Icon name="info" size={20} />
-            <p>
-              <strong>Dữ liệu từ backend.</strong> Quyền thao tác lấy từ phiên
-              đăng nhập; server xác minh quyền cho từng request.
-            </p>
-          </div>
           <SettingsContent
             key={`${identityVersion}:${portal}:${kind}`}
             kind={kind}

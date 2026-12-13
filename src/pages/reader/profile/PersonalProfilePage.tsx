@@ -1,7 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import type * as React from "react";
-import { Avatar, Badge, Breadcrumb, Button, EmptyState, Field, Icon, LoadingState, Status, Toast } from "../../../design-system";
+import { Alert, Avatar, Badge, Breadcrumb, Button, EmptyState, Field, Icon, LoadingState, Status, Toast } from "../../../design-system";
 import Brand from "../../../components/common/Brand";
 import { circulationService } from "../../../services/circulation.service";
 import { getAccessToken, getStoredUser } from "../../../services/session";
@@ -96,10 +96,20 @@ export default function PersonalProfilePage({ restricted = false }: { restricted
       : profile?.userType === "RESEARCHER"
         ? "Nghiên cứu sinh"
         : "Sinh viên";
-  const isLocked =
-    restricted ||
-    (profile?.status !== undefined &&
-      ["LOCKED", "SUSPENDED", "INACTIVE"].includes(profile.status.toUpperCase()));
+  const rawStatus = profile?.status?.toUpperCase() ?? "";
+  const cardExpired = Boolean(profile?.cardExpiry && new Date(profile.cardExpiry).getTime() < Date.now());
+  const accountState: "ACTIVE" | "LOCKED" | "INACTIVE" | "EXPIRED" =
+    rawStatus === "LOCKED" || rawStatus === "SUSPENDED" || (restricted && !rawStatus) ? "LOCKED"
+      : rawStatus === "INACTIVE" ? "INACTIVE"
+        : rawStatus === "EXPIRED" || cardExpired ? "EXPIRED"
+          : "ACTIVE";
+  const isLocked = accountState !== "ACTIVE";
+  const stateText = {
+    ACTIVE: { label: "Đang hoạt động", title: "Tài khoản đang hoạt động", body: "Bạn có thể mượn, gia hạn và đặt trước tài liệu theo chính sách của thư viện." },
+    LOCKED: { label: "Đang bị khóa", title: "Thẻ thư viện đang bị khóa", body: "Bạn tạm thời không thể mượn, gia hạn hoặc đặt trước tài liệu. Vui lòng liên hệ quầy lưu thông để được hỗ trợ mở khóa." },
+    INACTIVE: { label: "Ngừng hoạt động", title: "Tài khoản đang ngừng hoạt động", body: "Tài khoản chưa được kích hoạt hoặc đã bị ngừng. Vui lòng liên hệ thư viện để được hỗ trợ." },
+    EXPIRED: { label: "Thẻ hết hạn", title: "Thẻ thư viện đã hết hạn", body: "Bạn cần gia hạn thẻ tại quầy thư viện trước khi tiếp tục mượn hoặc đặt trước tài liệu." },
+  }[accountState];
   const cardExpiryText = profile?.cardExpiry ? formatDateVi(profile.cardExpiry) : "Chưa xác định";
 
   const startEditing = () => {
@@ -180,10 +190,17 @@ export default function PersonalProfilePage({ restricted = false }: { restricted
 
         <section className="profile-summary-card">
           <Avatar name={displayName} size="lg" />
-          <div className="profile-summary-identity"><h2>{displayName}</h2><p>Mã độc giả <strong>{displayCode}</strong></p></div>
-          <div className="profile-summary-meta"><span><small>Loại độc giả</small><strong>{displayUserType}</strong></span><span><small>Khoa / Chương trình</small><strong>{displayDepartment}</strong></span></div>
-          <Badge tone={isLocked ? "error" : "success"}><Status tone={isLocked ? "error" : "success"}>{isLocked ? "Đang bị khóa" : "Đang hoạt động"}</Status></Badge>
+          <div className="profile-summary-identity"><h2>{displayName}</h2><p>Mã bạn đọc <strong>{displayCode}</strong></p></div>
+          <div className="profile-summary-meta"><span><small>Loại bạn đọc</small><strong>{displayUserType}</strong></span><span><small>Khoa / Chương trình</small><strong>{displayDepartment}</strong></span></div>
+          <Status tone={accountState === "ACTIVE" ? "success" : accountState === "EXPIRED" ? "warning" : "error"}>{stateText.label}</Status>
         </section>
+
+        {isLocked && (
+          <Alert className="page-alert" tone={accountState === "EXPIRED" ? "warning" : "error"} title={stateText.title}>
+            <p>{stateText.body}</p>
+            {accountState === "LOCKED" && profile?.lockReason && <p><strong>Lý do:</strong> {profile.lockReason}</p>}
+          </Alert>
+        )}
 
         <div className="profile-layout">
           <div className="profile-main-column">
@@ -194,17 +211,17 @@ export default function PersonalProfilePage({ restricted = false }: { restricted
               </header>
               {(errors.phone || errors.address) && <div className="profile-form-alert"><Icon name="error" size={17} /><span>Vui lòng kiểm tra lại thông tin đã nhập.</span></div>}
               <form className="profile-form" onSubmit={saveProfile}>
-              {saveError && <p role="alert">{saveError}</p>}
+              {saveError && <Alert tone="error">{saveError}</Alert>}
                 <div className="profile-fields-grid">
                   <Field label="Họ và tên" value={displayName} readOnly />
-                  <Field label="Mã độc giả" value={displayCode} readOnly />
+                  <Field label="Mã bạn đọc" value={displayCode} readOnly />
                   <Field label="Năm nhập học" value={profile.enrollmentYear?.toString() ?? "—"} readOnly />
                   <Field label="Giới tính" value="Không hiển thị" readOnly />
                   <Field label="Email" value={displayEmail} readOnly />
                   <Field label="Số điện thoại" value={editing ? draft.phone : contact.phone} readOnly={!editing} onChange={(event) => { setDraft((current) => ({ ...current, phone: event.target.value })); setErrors((current) => ({ ...current, phone: undefined })); }} error={errors.phone} />
                   <Field label="Địa chỉ" value={editing ? draft.address : contact.address} readOnly={!editing} onChange={(event) => { setDraft((current) => ({ ...current, address: event.target.value })); setErrors((current) => ({ ...current, address: undefined })); }} error={errors.address} />
                   <Field label="Khoa / Chương trình đào tạo" value={displayDepartment} readOnly />
-                  <Field label="Loại độc giả" value={displayUserType} readOnly />
+                  <Field label="Loại bạn đọc" value={displayUserType} readOnly />
                 </div>
                 <p className="profile-permission-note"><Icon name="info" size={14} />Chỉ số điện thoại và địa chỉ có thể được cập nhật. Các thông tin còn lại do Học viện và thư viện quản lý.</p>
                 {editing && <div className="profile-form-actions"><Button variant="ghost" type="button" onClick={cancelEditing}>Hủy</Button><Button type="submit" loading={saving}>Lưu thay đổi</Button></div>}
@@ -269,8 +286,8 @@ export default function PersonalProfilePage({ restricted = false }: { restricted
               </div>
               <dl className="reader-card-details">
                 <div><dt>Mã thẻ</dt><dd>{displayCode}</dd></div>
-                <div><dt>Loại độc giả</dt><dd>{displayUserType}</dd></div>
-                <div><dt>Trạng thái thẻ</dt><dd><Status tone={isLocked ? "error" : "success"}>{isLocked ? "Đang bị khóa" : "Đang hoạt động"}</Status></dd></div>
+                <div><dt>Loại bạn đọc</dt><dd>{displayUserType}</dd></div>
+                <div><dt>Trạng thái thẻ</dt><dd><Status tone={accountState === "ACTIVE" ? "success" : accountState === "EXPIRED" ? "warning" : "error"}>{stateText.label}</Status></dd></div>
                 <div><dt>Ngày hết hạn</dt><dd>{cardExpiryText}</dd></div>
               </dl>
               <p className="library-card-note"><Icon name="info" size={14} />Thông tin thẻ được quản lý bởi thư viện. Vui lòng liên hệ nhân viên thư viện nếu cần điều chỉnh thông tin thẻ.</p>
@@ -279,9 +296,8 @@ export default function PersonalProfilePage({ restricted = false }: { restricted
             <section className={`profile-card account-status-card ${isLocked ? "restricted" : ""}`}>
               <span className="account-status-icon"><Icon name={isLocked ? "error" : "success"} size={23} /></span>
               <p className="eyebrow">TRẠNG THÁI TÀI KHOẢN</p>
-              <h2>{isLocked ? "Thẻ thư viện đang bị khóa" : "Đang hoạt động"}</h2>
-              <p>{isLocked ? "Tài khoản hiện không thể thực hiện các giao dịch mượn hoặc đặt trước tài liệu. Vui lòng liên hệ nhân viên thư viện để được hỗ trợ." : "Tài khoản hiện có thể sử dụng các chức năng thư viện theo quyền được cấp."}</p>
-              {isLocked && <div className="restricted-note"><Icon name="info" size={15} />Tài khoản đang bị hạn chế. Vui lòng liên hệ nhân viên thư viện.</div>}
+              <h2>{stateText.title}</h2>
+              <p>{isLocked ? "Xem chi tiết và cách xử lý ở thông báo đầu trang." : stateText.body}</p>
             </section>
           </aside>
         </div>

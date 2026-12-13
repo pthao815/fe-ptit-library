@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Badge, Button, Toast } from "../../../design-system"
 import { settingsApi } from "../api"
 import useSettingsCollection from "../hooks/useSettingsCollection"
@@ -8,6 +8,11 @@ export default function SearchConfigsPage() {
   const collection = useSettingsCollection(settingsApi.listSearchConfigs)
   const [activation, setActivation] = useState<number | null>(null)
   const [notice, setNotice] = useState(false)
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(false), 4000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
   return (
     <>
       <p className="configuration-help">
@@ -75,9 +80,9 @@ export default function SearchConfigsPage() {
         </table>
       </SettingsPanel>
       {notice && (
-        <div className="configuration-notice">
+        <div className="toast-position">
           <Toast title="Kích hoạt thành công" onClose={() => setNotice(false)}>
-            Backend đã xác nhận. Đang tải lại danh sách.
+            Đã kích hoạt cấu hình. Đang tải lại danh sách.
           </Toast>
         </div>
       )}

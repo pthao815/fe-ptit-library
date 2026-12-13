@@ -18,7 +18,7 @@ type Transport = (path: string, options?: HttpRequest) => Promise<unknown>
 export function createSettingsApi(request: Transport) {
   async function call(
     resource: ConfigurationKind,
-    method: "GET" | "POST" | "PUT",
+    method: "GET" | "POST" | "PUT" | "DELETE",
     suffix = "",
     body?: unknown,
     signal?: AbortSignal,
@@ -50,7 +50,7 @@ export function createSettingsApi(request: Transport) {
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError")
         throw error
-      throw settingsError(error, resource)
+      throw settingsError(error, resource, method)
     }
   }
   const idPath = (id: number) => {
@@ -76,6 +76,24 @@ export function createSettingsApi(request: Transport) {
         await call("search-configs", "GET", "", undefined, signal),
         parseSearchConfigResponse,
       )
+    },
+    async createPolicy(value: Omit<Policy, "id">, signal?: AbortSignal) {
+      const { id: _ignored, ...body } = parsePolicyResponse({ ...value, id: 1 })
+      return parsePolicyResponse(
+        await call(
+          "policies",
+          "POST",
+          "",
+          { ...body, docType: body.docType.trim() },
+          signal,
+        ),
+      )
+    },
+    async deletePolicy(id: number, signal?: AbortSignal) {
+      await call("policies", "DELETE", idPath(id), undefined, signal)
+    },
+    async deletePenalty(id: number, signal?: AbortSignal) {
+      await call("penalty-types", "DELETE", idPath(id), undefined, signal)
     },
     async updatePolicy(value: Policy, signal?: AbortSignal) {
       const { id, ...body } = parsePolicyResponse(value)

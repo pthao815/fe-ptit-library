@@ -15,6 +15,10 @@ export const userService = {
     return http.get<UserProfileResponse>("/api/users/profile");
   },
 
+  changeOwnPassword(currentPassword: string, newPassword: string): Promise<void> {
+    return http.put<void>("/api/users/me/password", { currentPassword, newPassword });
+  },
+
   updateProfile(payload: UpdateProfileRequest): Promise<UserProfileResponse> {
     return http.put<UserProfileResponse>("/api/users/profile", payload);
   },

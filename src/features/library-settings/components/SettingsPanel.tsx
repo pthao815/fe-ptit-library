@@ -7,6 +7,7 @@ export default function SettingsPanel({
   error,
   reload,
   actions,
+  emptyDescription,
   children,
 }: {
   title: string
@@ -15,6 +16,7 @@ export default function SettingsPanel({
   error: string
   reload: () => void
   actions?: ReactNode
+  emptyDescription?: string
   children: ReactNode
 }) {
   return (
@@ -52,7 +54,8 @@ export default function SettingsPanel({
         <EmptyState
           icon="document"
           title="Chưa có dữ liệu"
-          description="Hệ thống chưa có bản ghi nào cho mục này."
+          description={emptyDescription ?? "Hệ thống chưa có bản ghi nào cho mục này."}
+          action={actions || undefined}
         />
       ) : (
         <div

@@ -1,7 +1,4 @@
-import type { CatalogRecord } from "../data/catalog";
-import type { LibraryNotification } from "../data/notifications";
-import type { ManagedReader } from "../data/readers";
-import type { ContentSearchResult, SearchResult } from "../data/search-results";
+import type { CatalogRecord, ContentSearchResult, LibraryNotification, ManagedReader, SearchResult } from "../types/view-models";
 import type {
   CirculationHistoryItemDto,
   ContentSearchResultDto,
@@ -157,7 +154,7 @@ export function mapDocumentSummaryToSearchResult(
   const base = mapDocumentSummaryToBook(dto, index);
   return {
     ...base,
-    publisher: "—",
+    publisher: dto.publisher?.trim() || "",
     identifier: `ID ${dto.id.slice(0, 8).toUpperCase()}`,
     available: dto.availablePhysicalCopies > 0,
     subject: formatDocTypeLabel(dto.docType),
@@ -394,9 +391,9 @@ export function mapMessageQueueToNotification(dto: MessageQueueDto): LibraryNoti
           : "THÔNG BÁO THƯ VIỆN";
 
   const tone: LibraryNotification["tone"] =
-    isOverdue || isMaintenance || isReminder ? "warning" : isHold ? "brand" : "success";
+    isOverdue || isMaintenance || isReminder ? "warning" : "brand";
 
-  const icon: LibraryNotification["icon"] = isOverdue ? "book" : isHold ? "bookmark" : "success";
+  const icon: LibraryNotification["icon"] = isOverdue ? "book" : isHold ? "bookmark" : "bell";
 
   return {
     id: String(dto.id),
