@@ -193,6 +193,17 @@ export const catalogService = {
       .then((raw) => normalizeReviewDto(raw));
   },
 
+  /** Đánh giá của chính mình cho tài liệu (null nếu chưa có), để trang viết đánh giá điền sẵn khi sửa. */
+  getMyReview(documentId: string): Promise<ReviewDto | null> {
+    return http
+      .get<{ review: unknown }>(`/api/catalog/interactions/reviews/${documentId}/mine`)
+      .then((res) => (res?.review ? normalizeReviewDto(res.review) : null));
+  },
+
+  deleteReview(reviewId: number | string): Promise<void> {
+    return http.delete<unknown>(`/api/catalog/interactions/reviews/item/${reviewId}`).then(() => undefined);
+  },
+
   getDocumentReviews(
     documentId: string,
     params?: PaginationParams,

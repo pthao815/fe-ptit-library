@@ -73,6 +73,9 @@ function DocumentDetail({ requestedDocId }: { requestedDocId: string }) {
 
   const [detail, setDetail] = useState<DocumentDetailDto | null>(null);
   const [reviews, setReviews] = useState<ReviewDto[]>([]);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [deletingReview, setDeletingReview] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [copies, setCopies] = useState<PhysicalCopyDto[]>();
   const [similarBooks, setSimilarBooks] = useState<Book[]>([]);
   const [similarLoading, setSimilarLoading] = useState(true);
@@ -302,6 +305,25 @@ function DocumentDetail({ requestedDocId }: { requestedDocId: string }) {
   const handleOpenDigital = () => {
     if (detail.digitalCopyId) navigate(`/reader/document/${encodeURIComponent(activeDocId)}`);
   };
+  /** Xoá đánh giá (của mình, hoặc của bất kỳ ai nếu là thủ thư / admin) rồi tải lại danh sách và điểm trung bình. */
+  const deleteReview = async (reviewId: number) => {
+    setDeletingReview(true);
+    setDeleteError("");
+    try {
+      await catalogService.deleteReview(reviewId);
+      const data = await catalogService.getDocumentReviews(activeDocId, { page: 0, size: REVIEW_SAMPLE });
+      setReviews(data.items);
+      setReviewCount(data.totalReviews ?? data.totalElements);
+      setReviewAverage(typeof data.averageRating === "number" ? data.averageRating : null);
+      setRatingDistribution(data.ratingDistribution ?? null);
+      setConfirmDeleteId(null);
+    } catch (error) {
+      setDeleteError(error instanceof Error && error.message ? error.message : "Không xoá được đánh giá.");
+    } finally {
+      setDeletingReview(false);
+    }
+  };
+  const ownReview = Boolean(session) && reviews.some((review) => review.user?.id === session?.userId);
   const writeReview = () => navigate("/reader/book-detail/review?id=" + encodeURIComponent(activeDocId), { state: { returnTo: resultsPath } });
   const jumpTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
 
@@ -500,7 +522,7 @@ function DocumentDetail({ requestedDocId }: { requestedDocId: string }) {
             <section className="detail-section reviews-section" id="detail-reviews">
               <div className="detail-section-heading review-heading">
                 <span>04</span><div><h2>Đánh giá từ bạn đọc</h2><p>{reviewCount} đánh giá</p></div>
-                {readerActions && <Button variant="secondary" size="sm" onClick={writeReview}>Viết đánh giá</Button>}
+                {readerActions && <Button variant="secondary" size="sm" onClick={writeReview}>{ownReview ? "Sửa đánh giá của bạn" : "Viết đánh giá"}</Button>}
               </div>
               {reviewCount > 0 && <div className="rating-summary">
                 <div className="rating-total"><strong>{ratingAverage}</strong><Rating value={Math.round(average)} /><span>{reviewCount} đánh giá</span></div>
@@ -521,6 +543,7 @@ function DocumentDetail({ requestedDocId }: { requestedDocId: string }) {
               ) : <div className="review-list">
                 {reviews.slice(0, 10).map((review) => {
                   const reviewerName = review.userFullName || review.user?.fullName || review.user?.userCode || "Bạn đọc PTIT";
+                  const canDelete = isStaff || (Boolean(session) && review.user?.id === session?.userId);
                   return (
                     <article key={review.id}>
                       <Avatar name={reviewerName} />
@@ -531,6 +554,16 @@ function DocumentDetail({ requestedDocId }: { requestedDocId: string }) {
                           <span>{formatDateVi(review.createdAt)}</span>
                         </div>
                         <p>{review.comment || "Không có nhận xét."}</p>
+                        {canDelete && (confirmDeleteId === review.id ? (
+                          <div className="review-delete-confirm" role="group" aria-label="Xác nhận xoá đánh giá">
+                            <span>Xoá đánh giá này?</span>
+                            <Button variant="danger" size="sm" loading={deletingReview} onClick={() => { void deleteReview(review.id); }}>Xoá</Button>
+                            <Button variant="ghost" size="sm" disabled={deletingReview} onClick={() => { setConfirmDeleteId(null); setDeleteError(""); }}>Huỷ</Button>
+                            {deleteError && <small role="alert">{deleteError}</small>}
+                          </div>
+                        ) : (
+                          <Button variant="ghost" size="sm" onClick={() => { setConfirmDeleteId(review.id); setDeleteError(""); }}>Xoá đánh giá</Button>
+                        ))}
                       </div>
                     </article>
                   );

@@ -8,6 +8,7 @@ import { mapDocumentDetailToBook } from "../../../utils/mappers";
 import { reviewLabels } from "../../../constants/library-options";
 import { catalogService } from "../../../services/catalog.service";
 import { getAccessToken } from "../../../services/session";
+import { ApiError } from "../../../services/http";
 
 function ReviewStarInput({ value, onChange }: { value: number; onChange: (value: number) => void }) {
   return (
@@ -22,14 +23,17 @@ export default function MaterialReviewPage({ mode = "create" }: { mode?: "create
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const documentId = searchParams.get("id") || undefined;
-  const preset = mode === "edit" || mode === "error";
+  // Đã có đánh giá của mình thì trang chuyển sang chế độ sửa (điền sẵn số sao và nội dung)
+  const [existingReview, setExistingReview] = useState(false);
+  const [initial, setInitial] = useState({ rating: 0, content: "" });
+  const preset = mode === "edit" || mode === "error" || existingReview;
   const [rating, setRating] = useState(0);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [touched, setTouched] = useState(false);
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
-  const [systemError, setSystemError] = useState(false);
+  const [systemError, setSystemError] = useState("");
   const [document, setDocument] = useState<DocumentDetailDto>();
   const [documentError, setDocumentError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -48,10 +52,22 @@ export default function MaterialReviewPage({ mode = "create" }: { mode?: "create
     catalogService.getDocumentReviews(documentId, { page: 0, size: 1 }).then((data) => {
       if (active) setRatingSummary({ average: data.averageRating ?? null, total: data.totalReviews ?? data.totalElements });
     }).catch(() => { /* Không có tóm tắt thì ẩn khối điểm */ });
+    if (getAccessToken()) {
+      catalogService.getMyReview(documentId).then((review) => {
+        if (!active) return;
+        setExistingReview(Boolean(review));
+        if (review) {
+          setRating(review.rating);
+          setContent(review.comment ?? "");
+          setInitial({ rating: review.rating, content: review.comment ?? "" });
+        }
+      }).catch(() => { /* Không tải được thì mở form trống; gửi vẫn ghi đè đánh giá cũ */ });
+    }
     return () => { active = false; };
   }, [documentId, revision]);
   const [leaveOpen, setLeaveOpen] = useState(false);
-  const dirty = rating > 0 || title.length > 0 || content.length > 0;
+  // Chỉ hỏi "rời trang?" khi đã thay đổi so với lúc mở (đánh giá cũ được điền sẵn không tính)
+  const dirty = rating !== initial.rating || title.length > 0 || content !== initial.content;
   const valid = rating > 0 && content.trim().length >= 20 && content.length <= 2000;
 
   useEffect(() => {
@@ -74,14 +90,14 @@ export default function MaterialReviewPage({ mode = "create" }: { mode?: "create
   const submitReview = async (event: React.FormEvent) => {
     event.preventDefault();
     setTouched(true);
-    setSystemError(false);
+    setSystemError("");
     if (!valid || loading) return;
     setLoading(true);
 
     if (mode === "error") {
       window.setTimeout(() => {
         setLoading(false);
-        setSystemError(true);
+        setSystemError("Đã xảy ra lỗi hệ thống. Nội dung của bạn vẫn được giữ nguyên, vui lòng thử lại.");
       }, 600);
       return;
     }
@@ -98,8 +114,12 @@ export default function MaterialReviewPage({ mode = "create" }: { mode?: "create
         });
       }
       setSubmitted(true);
-    } catch {
-      setSystemError(true);
+      setExistingReview(true);
+    } catch (error) {
+      // Lỗi nghiệp vụ (trùng đánh giá, dữ liệu không hợp lệ…) hiện đúng lý do máy chủ trả về
+      setSystemError(error instanceof ApiError && error.status >= 400 && error.status < 500 && error.message
+        ? error.message
+        : "Đã xảy ra lỗi hệ thống. Nội dung của bạn vẫn được giữ nguyên, vui lòng thử lại.");
     } finally {
       setLoading(false);
     }
@@ -193,7 +213,7 @@ export default function MaterialReviewPage({ mode = "create" }: { mode?: "create
             </div>
 
             <div className="review-academic-note"><Icon name="info" size={17} /><p>Vui lòng đưa ra nhận xét khách quan, tôn trọng tác giả và tập trung vào nội dung tài liệu. Không chia sẻ thông tin cá nhân hoặc nội dung vi phạm quy định.</p></div>
-            {systemError && <div className="review-system-error" role="alert"><Icon name="error" size={18} /><div><strong>Không thể gửi đánh giá</strong><p>Đã xảy ra lỗi hệ thống. Nội dung của bạn vẫn được giữ nguyên, vui lòng thử lại.</p></div></div>}
+            {systemError && <div className="review-system-error" role="alert"><Icon name="error" size={18} /><div><strong>Không thể gửi đánh giá</strong><p>{systemError}</p></div></div>}
             <div className="material-review-actions"><Button variant="secondary" type="button" onClick={cancel}>Hủy</Button><Button type="submit" loading={loading} disabled={!valid || loading}>{preset ? "Cập nhật đánh giá" : "Gửi đánh giá"}</Button></div>
           </form>
         )}

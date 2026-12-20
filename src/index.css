@@ -940,6 +940,9 @@ form.filter-group > .btn[type="submit"] { width: 100%; margin-top: 2px; }
 .rating-bar-78 { width: 78%; }.rating-bar-17 { width: 17%; }.rating-bar-5 { width: 5%; }.rating-bar-0 { width: 0; }
 .review-list article { padding: 18px 22px; display: grid; grid-template-columns: 36px 1fr; gap: 11px; border-bottom: 1px solid var(--gray-100); }
 .review-list article:last-child { border-bottom: 0; }
+.review-list article > div > button { margin-top: 6px; }
+.review-delete-confirm { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--gray-700); }
+.review-delete-confirm small { flex-basis: 100%; color: var(--error); }
 .review-meta { display: flex; align-items: center; gap: 9px; }
 .review-meta strong { font-size: 13px; }
 .review-meta .rating { margin: 0; font-size: 12px; }
