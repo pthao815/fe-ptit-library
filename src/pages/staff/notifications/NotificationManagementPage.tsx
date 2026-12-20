@@ -73,6 +73,7 @@ const HISTORY_TYPE_FILTERS = [
   { value: "LOAN_OVERDUE", label: "Nhắc quá hạn mượn" },
   { value: "HOLD_PLACED", label: "Đặt trước thành công" },
   { value: "HOLD_READY", label: "Sách đặt trước sẵn sàng" },
+  { value: "HOLD_EXPIRED", label: "Đặt trước quá hạn nhận" },
 ] as const;
 
 const HISTORY_STATUS_FILTERS = [
@@ -116,6 +117,8 @@ function messageTypeMeta(type?: string): {
       return { label: "Đặt trước", tone: "info" };
     case "HOLD_READY":
       return { label: "Sẵn sàng nhận", tone: "success" };
+    case "HOLD_EXPIRED":
+      return { label: "Quá hạn nhận", tone: "warning" };
     default:
       return { label: type || "Thông báo", tone: "neutral" };
   }
