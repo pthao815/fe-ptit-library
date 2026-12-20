@@ -10,14 +10,13 @@ export interface OutlineItem {
 }
 
 /**
- * Mở PDF qua API đọc trực tuyến. CORS của backend chưa cho phép header Range nên tải cả file
- * (disableRange) thay vì từng khúc; thanh tiến độ dựa trên onProgress.
+ * Mở PDF qua API đọc trực tuyến. Backend hỗ trợ HTTP Range nên PDF.js tải từng khúc:
+ * trang đầu hiện ngay, phần còn lại tải dần; thanh tiến độ dựa trên onProgress.
  */
 export function openPdf(url: string, token: string | null): PDFDocumentLoadingTask {
   return getDocument({
     url,
     httpHeaders: token ? { Authorization: `Bearer ${token}` } : undefined,
-    disableRange: true,
   });
 }
 
