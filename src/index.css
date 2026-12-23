@@ -3391,3 +3391,15 @@ a.notice-item:hover { background: var(--gray-25, #fafafa); }
 .return-fine-table thead th:last-child { text-align: center; }
 .return-fine-table thead th:last-child, .return-fine-table .return-book-row td:last-child { width: 1%; white-space: nowrap; }
 .return-faults-box .return-subrow-note { display: grid; grid-template-columns: 1fr 32px; align-items: center; gap: 12px; }
+
+.recommendation-card { min-height: 204px; }
+.recommendation-card .book-cover.compact { width: 144px; min-height: 204px; }
+.recommendation-card .book-cover.compact.has-image { padding: 6px; background: var(--white); border-right: 1px solid var(--red-100); }
+.recommendation-card .book-cover.compact.has-image .book-cover-image { flex: 1 1 0; min-height: 0; object-fit: contain; object-position: center; }
+@media (max-width: 1080px) {
+  .recommendation-card { min-height: 190px; }
+  .recommendation-card .book-cover.compact { width: 128px; min-height: 190px; }
+}
+@media (max-width: 420px) {
+  .recommendation-card .book-cover.compact { width: 104px; min-height: 160px; }
+}
