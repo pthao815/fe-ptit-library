@@ -35,11 +35,97 @@ export function isPopupBlockedError(error: unknown): boolean {
   );
 }
 
+export interface PopupWindowLike {
+  readonly closed: boolean;
+}
+
+export interface FocusTargetLike {
+  hasFocus(): boolean;
+  addFocusListener(listener: () => void): () => void;
+}
+
+export interface PopupCloseWatcherOptions {
+  pollIntervalMs?: number;
+  graceDelayMs?: number;
+  setIntervalFn?: (cb: () => void, ms: number) => ReturnType<typeof setInterval>;
+  clearIntervalFn?: (id: ReturnType<typeof setInterval>) => void;
+  setTimeoutFn?: (cb: () => void, ms: number) => ReturnType<typeof setTimeout>;
+  clearTimeoutFn?: (id: ReturnType<typeof setTimeout>) => void;
+}
+
+export function watchPopupClosed(
+  popup: PopupWindowLike,
+  focusTarget: FocusTargetLike,
+  onClosed: () => void,
+  options: PopupCloseWatcherOptions = {},
+): () => void {
+  const pollIntervalMs = options.pollIntervalMs ?? 250;
+  const graceDelayMs = options.graceDelayMs ?? 700;
+  const setIntervalFn = options.setIntervalFn ?? ((cb, ms) => globalThis.setInterval(cb, ms));
+  const clearIntervalFn = options.clearIntervalFn ?? ((id) => globalThis.clearInterval(id));
+  const setTimeoutFn = options.setTimeoutFn ?? ((cb, ms) => globalThis.setTimeout(cb, ms));
+  const clearTimeoutFn = options.clearTimeoutFn ?? ((id) => globalThis.clearTimeout(id));
+
+  let disposed = false;
+  let graceTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearGraceTimer = () => {
+    if (graceTimer !== null) {
+      clearTimeoutFn(graceTimer);
+      graceTimer = null;
+    }
+  };
+
+  let intervalId: ReturnType<typeof setInterval> | null = null;
+  let removeFocusListener: (() => void) | null = null;
+
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    clearGraceTimer();
+    if (intervalId !== null) {
+      clearIntervalFn(intervalId);
+      intervalId = null;
+    }
+    if (removeFocusListener) {
+      removeFocusListener();
+      removeFocusListener = null;
+    }
+  };
+
+  const checkClosed = () => {
+    if (disposed) return;
+    let isClosed = false;
+    try {
+      isClosed = Boolean(popup.closed);
+    } catch {
+      isClosed = false;
+    }
+    if (isClosed && focusTarget.hasFocus()) {
+      if (graceTimer === null) {
+        graceTimer = setTimeoutFn(() => {
+          if (disposed) return;
+          dispose();
+          onClosed();
+        }, graceDelayMs);
+      }
+      return;
+    }
+    clearGraceTimer();
+  };
+
+  intervalId = setIntervalFn(checkClosed, pollIntervalMs);
+  removeFocusListener = focusTarget.addFocusListener(checkClosed);
+
+  return dispose;
+}
+
 export function isUserCancelledError(error: unknown): boolean {
   const { code, detail } = combinedErrorText(error);
   return (
     code === "user_cancelled"
-    || /user_cancelled|access_denied.*cancel/i.test(detail)
+    || code === "interaction_in_progress_cancelled"
+    || /user_cancelled|interaction_in_progress_cancelled|access_denied.*cancel/i.test(detail)
   );
 }
 
