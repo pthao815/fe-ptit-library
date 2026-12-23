@@ -114,6 +114,15 @@ test("all seven contracts: method, URL, body, server IDs and headers", async () 
   assert.equal(JSON.parse(f.calls[4].body).id, 17)
   assert.equal(f.calls[6].body, undefined)
 })
+test("delete policy accepts the standard success envelope with null data", async () => {
+  const f = fixture()
+  f.respond(async () => ({ success: true, data: null }))
+
+  await f.api.deletePolicy(policy.id)
+
+  assert.equal(f.calls[0].method, "DELETE")
+  assert.equal(f.calls[0].url, "http://backend.invalid/api/admin/policies/4")
+})
 test("transport is reusable: no settings whitelist, field names or conflict mapping", async () => {
   const request = createHttpClient(
     "",
